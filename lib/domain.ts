@@ -25,14 +25,15 @@ export const settingsInput = z
           const u = new URL(s);
           return (
             u.protocol === "https:" &&
-            u.hostname === "kaspi.kz" &&
+            (u.hostname === "kaspi.kz" ||
+              u.hostname.endsWith(".kaspi.kz")) &&
             !u.username &&
             !u.password
           );
         } catch {
           return false;
         }
-      }, "Укажите ссылку https://kaspi.kz/… из Kaspi Pay"),
+      }, "Укажите ссылку из Kaspi Pay: https://pay.kaspi.kz/… или https://kaspi.kz/…"),
   })
   .strict();
 export const campaignInput = z
@@ -197,6 +198,12 @@ export type Item = {
   unit_price: number;
   image: string;
 };
+/** The campaign fields a buyer may see. Supplier details stay with the organizer. */
+export type PublicCampaign = Pick<
+  Campaign,
+  "id" | "name" | "status" | "closes_at"
+>;
+export type Payment = { id: string; amount: number; created_at: string };
 export type PaymentReceipt = {
   id: string;
   orderId: string;
@@ -218,6 +225,7 @@ export type Order = {
   payment_reported: number;
   created_at: string;
   items: Item[];
+  payments?: Payment[];
 };
 export type DashboardData = {
   workspace: Workspace;
@@ -235,6 +243,7 @@ export type ProcurementRow = {
   quantity: number;
   paidQuantity: number;
 };
+/** What still has to be bought from the supplier: new orders only. */
 export function procurement(
   orders: Order[],
   campaignId?: string,
@@ -242,7 +251,7 @@ export function procurement(
   const grouped = new Map<string, ProcurementRow>();
   for (const order of orders) {
     if (
-      order.status === "cancelled" ||
+      order.status !== "new" ||
       (campaignId && order.campaign_id !== campaignId)
     )
       continue;

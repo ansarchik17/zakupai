@@ -280,6 +280,7 @@ export function OrderDetails({
   busy,
   error,
   onPay,
+  onReverse,
   onStatus,
   customerPath,
 }: {
@@ -289,6 +290,7 @@ export function OrderDetails({
   busy: boolean;
   error: string;
   onPay: (d: unknown) => Promise<boolean>;
+  onReverse: (paymentId: string) => Promise<boolean>;
   onStatus: (s: string) => Promise<boolean>;
   customerPath?: string;
 }) {
@@ -299,6 +301,7 @@ export function OrderDetails({
   const attempt = useRef<{ amount: number; key: string } | null>(null);
   const submitting = useRef(false);
   const [paying, setPaying] = useState(false);
+  const [reversing, setReversing] = useState<string | null>(null);
   return (
     <Modal title={`Заказ №${order.number}`} onClose={onClose}>
       <div className="order-details">
@@ -347,6 +350,57 @@ export function OrderDetails({
             <dd>{money(order.total - order.paid)}</dd>
           </div>
         </dl>
+        {order.payments?.length ? (
+          <div className="payment-history">
+            <strong>Подтверждённые оплаты</strong>
+            {order.payments.map((p) => (
+              <div key={p.id} className="payment-row">
+                <span>
+                  {money(p.amount)} · {dateText(p.created_at)}
+                </span>
+                {reversing === p.id ? (
+                  <div className="payment-confirm">
+                    <small>
+                      Отменить эту оплату? Сумма вернётся в остаток. Деньги
+                      покупателю возвращаете вы сами.
+                    </small>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      busy={busy}
+                      onClick={async () => {
+                        if (await onReverse(p.id)) {
+                          attempt.current = null;
+                          setReversing(null);
+                        }
+                      }}
+                    >
+                      Да, отменить оплату
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => setReversing(null)}
+                    >
+                      Оставить
+                    </Button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="text-link"
+                    disabled={busy}
+                    aria-label={`Отменить оплату ${money(p.amount)}`}
+                    onClick={() => setReversing(p.id)}
+                  >
+                    Отменить оплату
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : null}
         {order.payment_reported && order.paid < order.total ? (
           <div className="info-banner">
             Клиент сообщил об оплате. Проверьте поступление перед

@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { Repository } from "../lib/repository.ts";
 import type { Database } from "../lib/repository.ts";
-import { csv, procurement } from "../lib/domain.ts";
+import { csv, procurement, settingsInput } from "../lib/domain.ts";
 
 function setup() {
   const sqlite = new DatabaseSync(":memory:");
@@ -375,4 +375,78 @@ test("конкурентные оплата и отмена сохраняют �
     const { order } = await f.repo.publicOrder(o.token);
     assert.ok((order.status === "cancelled" && order.paid === 0) || (order.status === "new" && order.paid === 1000));
   } finally { f.sqlite.close(); }
+});
+test("страница закупки не раскрывает поставщика", async () => {
+  const f = await fixture();
+  f.sqlite.prepare("UPDATE campaigns SET supplier='Секретный поставщик'").run();
+  const shop = await f.repo.shop(f.campaignId);
+  assert.ok(!JSON.stringify(shop).includes("Секретный поставщик"));
+  assert.deepEqual(Object.keys(shop.campaign).sort(), ["closes_at", "id", "name", "status"]);
+  assert.equal((await f.repo.dashboard("owner-a"))!.campaigns[0].supplier, "Секретный поставщик");
+  f.sqlite.close();
+});
+test("отменённая оплата возвращает остаток, сохраняет историю и открывает отмену заказа", async () => {
+  const f = await fixture();
+  await f.repo.createWorkspace("owner-b", { name: "Чужая группа" });
+  const order = await f.repo.createOrder(f.input()),
+    key = crypto.randomUUID();
+  const payment = await f.repo.pay("owner-a", order.id, { amount: 29000, idempotencyKey: key });
+  const cancel = () => f.repo.setOrderStatus("owner-a", order.id, { status: "cancelled", expectedStatus: "new" });
+  await assert.rejects(cancel, /отмените оплату/);
+  await assert.rejects(() => f.repo.reversePayment("owner-b", order.id, payment.id), { status: 404 });
+  const other = await f.repo.createOrder(f.input());
+  await assert.rejects(() => f.repo.reversePayment("owner-a", other.id, payment.id), { status: 404 });
+  assert.equal((await f.repo.publicOrder(order.token)).order.paid, 29000);
+
+  const results = await Promise.all([
+    f.repo.reversePayment("owner-a", order.id, payment.id),
+    f.repo.reversePayment("owner-a", order.id, payment.id),
+  ]);
+  assert.deepEqual(results.map((r) => r.paid), [0, 0]);
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM activity WHERE action LIKE 'Отменена оплата%'").get()!.n, 1);
+  assert.ok(f.sqlite.prepare("SELECT reversed_at FROM payments WHERE id=?").get(payment.id)!.reversed_at);
+  // A replayed request must not report a reversed payment as received.
+  await assert.rejects(() => f.repo.pay("owner-a", order.id, { amount: 29000, idempotencyKey: key }), { status: 409 });
+  const right = await f.repo.pay("owner-a", order.id, { amount: 1000, idempotencyKey: crypto.randomUUID() });
+  assert.equal(right.paid, 1000);
+  const saved = (await f.repo.dashboard("owner-a"))!.orders.find((o) => o.id === order.id)!;
+  assert.deepEqual([saved.paid, saved.payments!.map((p) => p.amount)], [1000, [1000]]);
+  await f.repo.reversePayment("owner-a", order.id, right.id);
+  await cancel();
+  f.sqlite.close();
+});
+test("выдача не засчитывает отменённую оплату", async () => {
+  const f = await fixture(), order = await f.repo.createOrder(f.input());
+  const payment = await f.repo.pay("owner-a", order.id, { amount: 29000, idempotencyKey: crypto.randomUUID() });
+  for (const [expectedStatus, status] of [["new", "purchased"], ["purchased", "received"], ["received", "ready"]])
+    await f.repo.setOrderStatus("owner-a", order.id, { expectedStatus, status });
+  await f.repo.reversePayment("owner-a", order.id, payment.id);
+  await assert.rejects(() => f.repo.setOrderStatus("owner-a", order.id, { expectedStatus: "ready", status: "delivered" }), /полную оплату/);
+  f.sqlite.close();
+});
+test("выкупленный заказ уходит из списка на выкуп", async () => {
+  const f = await fixture(), order = await f.repo.createOrder(f.input());
+  await f.repo.createOrder(f.input());
+  const quantity = async () => procurement((await f.repo.dashboard("owner-a"))!.orders).reduce((s, r) => s + r.quantity, 0);
+  assert.equal(await quantity(), 4);
+  await f.repo.setOrderStatus("owner-a", order.id, { expectedStatus: "new", status: "purchased" });
+  assert.equal(await quantity(), 2);
+  f.sqlite.close();
+});
+test("отключённый организатор не принимает заказы, после включения приём возвращается", async () => {
+  const f = await fixture(), input = f.input();
+  const existing = await f.repo.createOrder(input);
+  f.sqlite.prepare("INSERT INTO users (id,email,name,password_hash,role,status,created_at) VALUES ('owner-a','a@example.test','А','x','organizer','disabled','2026-01-01')").run();
+  await assert.rejects(() => f.repo.createOrder(f.input()), { status: 409 });
+  assert.equal((await f.repo.shop(f.campaignId)).campaign.status, "closed");
+  assert.equal((await f.repo.publicOrder(existing.token)).order.number, existing.number);
+  f.sqlite.prepare("UPDATE users SET status='active'").run();
+  assert.equal((await f.repo.shop(f.campaignId)).campaign.status, "open");
+  await f.repo.createOrder(f.input());
+  f.sqlite.close();
+});
+test("настройки принимают только ссылки Kaspi", () => {
+  const parse = (kaspiUrl: string) => settingsInput.safeParse({ name: "Группа", pickup: "Самовывоз", kaspiUrl }).success;
+  for (const url of ["", "https://pay.kaspi.kz/pay/abc123", "https://kaspi.kz/pay/abc"]) assert.equal(parse(url), true, url);
+  for (const url of ["http://pay.kaspi.kz/pay/a", "https://evilkaspi.kz/pay", "https://pay.kaspi.kz.evil.test/pay", "https://user@pay.kaspi.kz/pay"]) assert.equal(parse(url), false, url);
 });

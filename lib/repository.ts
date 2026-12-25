@@ -13,6 +13,8 @@ import {
 import type {
   Workspace,
   Campaign,
+  Payment,
+  PublicCampaign,
   Product,
   Order,
   Item,
@@ -191,6 +193,16 @@ export class Repository {
       colors: JSON.parse(p.colors) as string[],
     }));
   }
+  private async ownerDisabled(workspaceId: string) {
+    return Boolean(
+      await this.db
+        .prepare(
+          "SELECT 1 AS disabled FROM workspaces w JOIN users u ON u.id=w.owner_id WHERE w.id=? AND u.status='disabled'",
+        )
+        .bind(workspaceId)
+        .first(),
+    );
+  }
   async shop(campaignId: string) {
     const campaign = await this.db
       .prepare("SELECT * FROM campaigns WHERE id=?")
@@ -203,8 +215,17 @@ export class Repository {
       )
       .bind(campaign.workspace_id)
       .first<Pick<Workspace, "name" | "pickup" | "kaspi_url" | "is_demo">>();
+    // This object is serialized into a public page: never pass the whole row.
+    const publicCampaign: PublicCampaign = {
+      id: campaign.id,
+      name: campaign.name,
+      status: (await this.ownerDisabled(campaign.workspace_id))
+        ? "closed"
+        : campaign.status,
+      closes_at: campaign.closes_at,
+    };
     return {
-      campaign,
+      campaign: publicCampaign,
       workspace: workspace!,
       products: (await this.products(campaignId)).filter((p) => p.active),
     };
@@ -223,7 +244,7 @@ export class Repository {
     ).flat();
     const { results: rows } = await this.db
       .prepare(
-        "SELECT o.*,COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id=o.id),0) AS paid FROM orders o WHERE workspace_id=? ORDER BY created_at DESC",
+        "SELECT o.*,COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id=o.id AND p.reversed_at IS NULL),0) AS paid FROM orders o WHERE workspace_id=? ORDER BY created_at DESC",
       )
       .bind(workspace.id)
       .all<
@@ -239,13 +260,25 @@ export class Repository {
       )
       .bind(workspace.id)
       .all<Item & { order_id: string }>();
+    const { results: payments } = await this.db
+      .prepare(
+        "SELECT p.id,p.order_id,p.amount,p.created_at FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.workspace_id=? AND p.reversed_at IS NULL ORDER BY p.created_at",
+      )
+      .bind(workspace.id)
+      .all<Payment & { order_id: string }>();
     const orders: Order[] = rows.map(
       ({
         public_token: _token,
         fingerprint: _fingerprint,
         idempotency_key: _key,
         ...o
-      }) => ({ ...o, items: items.filter((i) => i.order_id === o.id) }),
+      }) => ({
+        ...o,
+        items: items.filter((i) => i.order_id === o.id),
+        payments: payments
+          .filter((p) => p.order_id === o.id)
+          .map(({ id, amount, created_at }) => ({ id, amount, created_at })),
+      }),
     );
     const { results: activity } = await this.db
       .prepare(
@@ -293,7 +326,8 @@ export class Repository {
     }
     if (
       campaign.status !== "open" ||
-      Date.parse(campaign.closes_at) <= Date.now()
+      Date.parse(campaign.closes_at) <= Date.now() ||
+      (await this.ownerDisabled(campaign.workspace_id))
     )
       throw new AppError("Сбор заказов уже закрыт", 409);
     const products = await this.products(d.campaignId);
@@ -327,7 +361,7 @@ export class Repository {
     const statements = [
       this.db
         .prepare(
-          "INSERT INTO orders (id,workspace_id,campaign_id,number,customer,phone,comment,total,source,public_token,idempotency_key,fingerprint,created_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM campaigns WHERE id=? AND status='open' AND closes_at>?) ON CONFLICT(campaign_id,idempotency_key) DO NOTHING",
+          "INSERT INTO orders (id,workspace_id,campaign_id,number,customer,phone,comment,total,source,public_token,idempotency_key,fingerprint,created_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM campaigns WHERE id=? AND status='open' AND closes_at>?) AND NOT EXISTS (SELECT 1 FROM workspaces w JOIN users u ON u.id=w.owner_id WHERE w.id=? AND u.status='disabled') ON CONFLICT(campaign_id,idempotency_key) DO NOTHING",
         )
         .bind(
           id,
@@ -345,6 +379,7 @@ export class Repository {
           time,
           d.campaignId,
           time,
+          campaign.workspace_id,
         ),
     ];
     for (const item of prepared)
@@ -412,7 +447,7 @@ export class Repository {
       throw new AppError("Заказ не найден", 404);
     const order = await this.db
       .prepare(
-        "SELECT o.id,o.number,o.customer,o.comment,o.total,o.status,o.payment_reported,o.created_at,o.workspace_id,o.campaign_id,COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id=o.id),0) AS paid FROM orders o WHERE public_token=?",
+        "SELECT o.id,o.number,o.customer,o.comment,o.total,o.status,o.payment_reported,o.created_at,o.workspace_id,o.campaign_id,COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id=o.id AND p.reversed_at IS NULL),0) AS paid FROM orders o WHERE public_token=?",
       )
       .bind(publicToken)
       .first<Order & { workspace_id: string }>();
@@ -447,11 +482,16 @@ export class Repository {
     if (!order) throw new AppError("Заказ не найден", 404);
     const previous = await this.db
       .prepare(
-        "SELECT amount FROM payments WHERE order_id=? AND idempotency_key=?",
+        "SELECT amount,reversed_at FROM payments WHERE order_id=? AND idempotency_key=?",
       )
       .bind(orderId, d.idempotencyKey)
-      .first<{ amount: number }>();
+      .first<{ amount: number; reversed_at: string | null }>();
     if (previous) {
+      if (previous.reversed_at)
+        throw new AppError(
+          "Эта оплата уже отменена. Закройте заказ и подтвердите оплату заново.",
+          409,
+        );
       if (previous.amount !== d.amount)
         throw new AppError("Запрос уже использован", 409);
       return this.paymentReceipt(orderId, d.idempotencyKey);
@@ -461,7 +501,7 @@ export class Repository {
     const result = await this.db.batch([
       this.db
         .prepare(
-          "INSERT INTO payments (id,order_id,amount,idempotency_key,actor,created_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM orders o WHERE o.id=? AND o.workspace_id=? AND o.status!='cancelled' AND o.total-COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=o.id),0)>=?) ON CONFLICT(order_id,idempotency_key) DO NOTHING",
+          "INSERT INTO payments (id,order_id,amount,idempotency_key,actor,created_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM orders o WHERE o.id=? AND o.workspace_id=? AND o.status!='cancelled' AND o.total-COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=o.id AND reversed_at IS NULL),0)>=?) ON CONFLICT(order_id,idempotency_key) DO NOTHING",
         )
         .bind(
           id,
@@ -503,9 +543,49 @@ export class Repository {
     }
     return this.paymentReceipt(orderId, d.idempotencyKey);
   }
+  /** Marks a payment as reversed. The row stays for history; balances ignore it. */
+  async reversePayment(owner: string, orderId: string, paymentId: string) {
+    const w = await this.requireWorkspace(owner);
+    const payment = await this.db
+      .prepare(
+        "SELECT p.amount,p.reversed_at,o.number FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.id=? AND p.order_id=? AND o.workspace_id=?",
+      )
+      .bind(paymentId, orderId, w.id)
+      .first<{ amount: number; reversed_at: string | null; number: string }>();
+    if (!payment) throw new AppError("Оплата не найдена", 404);
+    const time = now();
+    // Repeating the request is harmless: only the first one writes history.
+    if (!payment.reversed_at)
+      await this.db.batch([
+        this.db
+          .prepare(
+            "UPDATE payments SET reversed_at=? WHERE id=? AND reversed_at IS NULL",
+          )
+          .bind(time, paymentId),
+        this.db
+          .prepare(
+            "INSERT INTO activity (id,workspace_id,order_id,action,actor,created_at) SELECT ?,?,?,?,?,? WHERE changes()>0",
+          )
+          .bind(
+            uuid(),
+            w.id,
+            orderId,
+            `Отменена оплата заказа №${payment.number}: ${payment.amount} ₸`,
+            "Организатор",
+            time,
+          ),
+      ]);
+    const balance = await this.db
+      .prepare(
+        "SELECT COALESCE(SUM(amount),0) AS paid FROM payments WHERE order_id=? AND reversed_at IS NULL",
+      )
+      .bind(orderId)
+      .first<{ paid: number }>();
+    return { id: paymentId, orderId, paid: balance!.paid };
+  }
   private async paymentReceipt(orderId: string, key: string): Promise<PaymentReceipt> {
     const receipt = await this.db.prepare(
-      "SELECT p.id,p.order_id AS orderId,p.amount,o.total,(SELECT COALESCE(SUM(amount),0) FROM payments WHERE order_id=o.id) AS paid FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.order_id=? AND p.idempotency_key=?",
+      "SELECT p.id,p.order_id AS orderId,p.amount,o.total,(SELECT COALESCE(SUM(amount),0) FROM payments WHERE order_id=o.id AND reversed_at IS NULL) AS paid FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.order_id=? AND p.idempotency_key=?",
     ).bind(orderId, key).first<PaymentReceipt>();
     if (!receipt) throw new AppError("Не удалось получить подтверждение оплаты", 409);
     return receipt;
@@ -515,7 +595,7 @@ export class Repository {
       d = statusInput.parse(input);
     const order = await this.db
       .prepare(
-        "SELECT o.*,COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=o.id),0) AS paid FROM orders o WHERE id=? AND workspace_id=?",
+        "SELECT o.*,COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=o.id AND reversed_at IS NULL),0) AS paid FROM orders o WHERE id=? AND workspace_id=?",
       )
       .bind(orderId, w.id)
       .first<Order>();
@@ -526,7 +606,7 @@ export class Repository {
       throw new AppError("Такое изменение состояния недоступно", 409);
     if (d.status === "cancelled" && order.paid > 0)
       throw new AppError(
-        "У заказа есть оплата. Отмену с возвратом добавим отдельной операцией.",
+        "У заказа есть оплата. Верните деньги покупателю, отмените оплату в заказе и повторите.",
         409,
       );
     if (d.status === "delivered" && order.paid < order.total)
@@ -535,7 +615,7 @@ export class Repository {
     const updated = await this.db.batch([
       this.db
         .prepare(
-          "UPDATE orders SET status=? WHERE id=? AND workspace_id=? AND status=? AND (?!='cancelled' OR NOT EXISTS(SELECT 1 FROM payments WHERE order_id=?)) AND (?!='delivered' OR total<=COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=?),0))",
+          "UPDATE orders SET status=? WHERE id=? AND workspace_id=? AND status=? AND (?!='cancelled' OR NOT EXISTS(SELECT 1 FROM payments WHERE order_id=? AND reversed_at IS NULL)) AND (?!='delivered' OR total<=COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=? AND reversed_at IS NULL),0))",
         )
         .bind(
           d.status,
