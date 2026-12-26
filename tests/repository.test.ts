@@ -450,3 +450,35 @@ test("настройки принимают только ссылки Kaspi", ()
   for (const url of ["", "https://pay.kaspi.kz/pay/abc123", "https://kaspi.kz/pay/abc"]) assert.equal(parse(url), true, url);
   for (const url of ["http://pay.kaspi.kz/pay/a", "https://evilkaspi.kz/pay", "https://pay.kaspi.kz.evil.test/pay", "https://user@pay.kaspi.kz/pay"]) assert.equal(parse(url), false, url);
 });
+test("спам заказами ограничен по адресу, телефону и закупке", async () => {
+  const f = await fixture();
+  let n = 0;
+  const order = (ip: string | null, phone = `7000${String(++n).padStart(7, "0")}`) =>
+    f.repo.createOrder({ ...f.input(), phone }, undefined, { ip });
+  for (let i = 0; i < 20; i++) await order("203.0.113.1");
+  await assert.rejects(() => order("203.0.113.1"), { status: 429 });
+  await order("203.0.113.2");
+  // Addresses of one IPv6 /64 network share a counter.
+  for (let i = 0; i < 20; i++) await order(`2001:db8:0:1::${i + 1}`);
+  await assert.rejects(() => order("2001:0db8:0000:0001:ffff:1:2:3"), { status: 429 });
+  await order("2001:db8:0:2::1");
+  for (let i = 0; i < 5; i++) await order(null, "77770000000");
+  await assert.rejects(() => order(null, "77770000000"), { status: 429 });
+  // The organizer is never limited, even for the same phone.
+  for (let i = 0; i < 25; i++) await f.repo.createOrder({ ...f.input(), phone: "77770000000" }, "owner-a");
+  let accepted = 0;
+  while (accepted < 400 && (await order(null).then(() => true, () => false))) accepted++;
+  assert.equal(20 + 1 + 20 + 1 + 5 + accepted, 300);
+  f.sqlite.exec("UPDATE auth_limits SET resets_at='2020-01-01T00:00:00.000Z'");
+  await order("203.0.113.1");
+  f.sqlite.close();
+});
+test("повтор запроса и ошибка в заказе не расходуют лимит", async () => {
+  const f = await fixture(), input = f.input(), buyer = { ip: "203.0.113.9" };
+  const first = await f.repo.createOrder(input, undefined, buyer);
+  for (let i = 0; i < 30; i++) assert.equal((await f.repo.createOrder(input, undefined, buyer)).id, first.id);
+  for (let i = 0; i < 30; i++)
+    await assert.rejects(() => f.repo.createOrder({ ...f.input(), items: [{ ...input.items[0], size: "99" }] }, undefined, buyer), { status: 409 });
+  await f.repo.createOrder(f.input(), undefined, buyer);
+  f.sqlite.close();
+});

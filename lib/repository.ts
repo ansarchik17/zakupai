@@ -10,6 +10,7 @@ import {
   campaignInput,
   productInput,
 } from "./domain.ts";
+import { clientNetwork, consumeLimit } from "./rate-limit.ts";
 import type {
   Workspace,
   Campaign,
@@ -32,6 +33,11 @@ export type Database = {
   prepare(sql: string): Statement;
   batch(statements: Statement[]): Promise<{ meta: { changes: number } }[]>;
 };
+// Generous enough for a group ordering at once from one mobile network.
+const ORDER_WINDOW_SECONDS = 15 * 60;
+const ORDERS_PER_CLIENT = 20;
+const ORDERS_PER_PHONE = 5;
+const ORDERS_PER_CAMPAIGN = 300;
 const uuid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 const token = () =>
@@ -288,7 +294,30 @@ export class Repository {
       .all<DashboardData["activity"][number]>();
     return { workspace, campaigns, products, orders, activity };
   }
-  async createOrder(input: unknown, owner?: string) {
+  private async limitOrders(
+    campaignId: string,
+    phone: string,
+    ip: string | null,
+  ) {
+    const limits: [string, number][] = [
+      [`order-phone:${campaignId}:${phone}`, ORDERS_PER_PHONE],
+      [`order-campaign:${campaignId}`, ORDERS_PER_CAMPAIGN],
+    ];
+    // Without a trusted address all buyers would share one counter: skip it.
+    if (ip) limits.unshift([`order-ip:${clientNetwork(ip)}`, ORDERS_PER_CLIENT]);
+    for (const [key, maximum] of limits)
+      if (!(await consumeLimit(this.db, key, maximum, ORDER_WINDOW_SECONDS)))
+        throw new AppError(
+          "Слишком много заказов подряд. Попробуйте через 15 минут или напишите организатору.",
+          429,
+        );
+  }
+  /** `buyer` marks an anonymous request from the public page and enables spam limits. */
+  async createOrder(
+    input: unknown,
+    owner?: string,
+    buyer?: { ip: string | null },
+  ) {
     const d = checkoutInput.parse(input),
       fingerprint = await digest({ ...d, idempotencyKey: undefined });
     const campaign = await this.db
@@ -354,6 +383,8 @@ export class Repository {
     });
     if (total > 100000000)
       throw new AppError("Сумма заказа превышает допустимую");
+    // After the replay check and validation, so retries and typos cost nothing.
+    if (buyer) await this.limitOrders(d.campaignId, d.phone, buyer.ip);
     const id = uuid(),
       publicToken = token(),
       number = id.slice(0, 8).toUpperCase(),
@@ -415,6 +446,9 @@ export class Repository {
           time,
           id,
         ),
+    );
+    statements.push(
+      this.db.prepare("DELETE FROM auth_limits WHERE resets_at<=?").bind(time),
     );
     await this.db.batch(statements);
     const result = await this.db

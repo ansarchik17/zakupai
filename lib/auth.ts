@@ -28,8 +28,12 @@ export async function administrator() {
   if (!user) throw new AppError("Войдите в аккаунт", 401);
   return authRepository().requireAdmin(user.id);
 }
+/** Address set by the hosting proxy, never by the visitor; null when unknown. */
+export function clientIp(request: Request) {
+  return request.headers.get("cf-connecting-ip");
+}
 export function clientKey(request: Request) {
-  return request.headers.get("cf-connecting-ip") || "local";
+  return clientIp(request) || "local";
 }
 export function sessionResponse(
   request: Request,
