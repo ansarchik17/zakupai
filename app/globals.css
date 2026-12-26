@@ -617,6 +617,8 @@ textarea:focus-visible {
   max-width: 180px;
 }
 .table-scroll {
+  /* Contains absolutely positioned .sr-only labels, which otherwise widen the page. */
+  position: relative;
   overflow: auto;
 }
 table {
@@ -1255,6 +1257,29 @@ td small {
 .order-totals dd {
   font-weight: 550;
   margin: 0;
+}
+.payment-history {
+  margin: 20px 0;
+  font-size: 12px;
+}
+.payment-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.payment-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+.payment-confirm small {
+  width: 100%;
+  color: var(--muted);
 }
 .payment-form {
   padding: 18px;

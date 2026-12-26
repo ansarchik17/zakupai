@@ -63,6 +63,7 @@ const dashboard = await api("/", { auth: true });
 assert.ok(dashboard.includes("Последние заказы"));
 const shop = await api(`/c/${c.id}`);
 assert.ok(shop.includes(p.name));
+if (c.supplier) assert.ok(!shop.includes(c.supplier), "Поставщик не должен попадать на публичную страницу");
 const input = {
   campaignId: c.id,
   customer: "Проверка HTTP",
@@ -124,6 +125,13 @@ const secondPayment = await api(`/api/orders/${order.id}/payments`, {
 });
 assert.notEqual(secondPayment.id, firstPayment.id);
 assert.equal(secondPayment.paid, 2000);
+const mistaken = await api(`/api/orders/${order.id}/payments`, {
+  method: "POST", auth: true,
+  body: { amount: 500, idempotencyKey: crypto.randomUUID() },
+});
+const reversal = `/api/orders/${order.id}/payments/${mistaken.id}`;
+await api(reversal, { method: "DELETE", status: 401 });
+assert.equal((await api(reversal, { method: "DELETE", auth: true })).paid, 2000);
 details = await api(`/api/order/${order.token}`);
 assert.equal(details.order.paid, 2000);
 assert.equal(details.order.total, p.price * 2);

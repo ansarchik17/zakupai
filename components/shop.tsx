@@ -20,7 +20,7 @@ import {
   request,
 } from "./primitives";
 import { money } from "@/lib/domain";
-import type { Campaign, Product, Workspace } from "@/lib/domain";
+import type { Product, PublicCampaign, Workspace } from "@/lib/domain";
 
 type CartItem = {
   product: Product;
@@ -33,7 +33,7 @@ export function Shop({
   workspace,
   products,
 }: {
-  campaign: Campaign;
+  campaign: PublicCampaign;
   workspace: Pick<Workspace, "name" | "pickup" | "kaspi_url" | "is_demo">;
   products: Product[];
 }) {

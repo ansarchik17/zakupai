@@ -129,6 +129,7 @@ export const payments = sqliteTable(
     idempotencyKey: text("idempotency_key").notNull(),
     actor: text("actor").notNull(),
     createdAt: text("created_at").notNull(),
+    reversedAt: text("reversed_at"),
   },
   (t) => [
     uniqueIndex("payment_idempotency_idx").on(t.orderId, t.idempotencyKey),

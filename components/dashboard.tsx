@@ -702,7 +702,7 @@ export function Dashboard({
                         Собрать выкуп
                         <strong>
                           {rows.reduce((s, r) => s + r.quantity, 0)} единиц в
-                          заказах
+                          новых заказах
                         </strong>
                       </span>
                       <ChevronRight size={16} />
@@ -935,8 +935,8 @@ export function Dashboard({
                 <div>
                   <h2>Сводка по вариантам</h2>
                   <p className="muted small-text">
-                    Отменённые заказы исключены. Частичная оплата не входит в
-                    колонку «Оплачено».
+                    Только новые заказы. После отметки «Выкуплен» заказ уходит
+                    из списка. Частичная оплата не входит в колонку «Оплачено».
                   </p>
                 </div>
                 <a
@@ -1059,7 +1059,7 @@ export function Dashboard({
                     name="kaspiUrl"
                     type="url"
                     defaultValue={data.workspace.kaspi_url}
-                    placeholder="https://kaspi.kz/pay/…"
+                    placeholder="https://pay.kaspi.kz/pay/…"
                   />
                 </Field>
                 <Button busy={busy}>Сохранить настройки</Button>
@@ -1238,6 +1238,17 @@ export function Dashboard({
                 ...current,
                 orders: current.orders.map((order) => order.id === receipt.orderId
                   ? { ...order, paid: Math.max(order.paid, receipt.paid) } : order),
+              } : current),
+            )
+          }
+          onReverse={(paymentId) =>
+            run(
+              () => request<{ orderId: string; paid: number }>(`/api/orders/${selected.id}/payments/${paymentId}`, "DELETE"),
+              "Оплата отменена",
+              (result) => setData((current) => current ? {
+                ...current,
+                orders: current.orders.map((order) => order.id === result.orderId
+                  ? { ...order, paid: result.paid, payments: order.payments?.filter((p) => p.id !== paymentId) } : order),
               } : current),
             )
           }

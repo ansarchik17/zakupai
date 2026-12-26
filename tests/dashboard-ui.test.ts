@@ -198,3 +198,31 @@ test("ручной заказ показывает ссылку при сбое 
     await waitFor(() => assert.equal((screen.getByRole("textbox", { name: "Адрес заказа" }) as HTMLInputElement).value, expected));
   } finally { f.sqlite.close(); }
 });
+
+test("ошибочная оплата отменяется в деталях заказа только после подтверждения", async () => {
+  const f = await fixture();
+  try {
+    await f.repo.pay("ui-owner", f.created.id, { amount: 10000, idempotencyKey: crypto.randomUUID() });
+    let deletes = 0;
+    globalThis.fetch = async (url, init) => {
+      if (init?.method === "DELETE") {
+        deletes++;
+        return json(await f.repo.reversePayment("ui-owner", f.created.id, String(url).split("/").pop()!));
+      }
+      if (String(url) === "/api/workspace") return json({ data: await f.repo.dashboard("ui-owner") });
+      throw new Error(`Unexpected request: ${url}`);
+    };
+    render(React.createElement(Dashboard, { initial: await f.repo.dashboard("ui-owner"), userName: "Тестовый организатор" }));
+    const user = userEvent.setup();
+    await user.click(screen.getByText(`№${f.created.number}`));
+    const dialog = within(screen.getByRole("dialog"));
+    assert.equal(dialog.queryByRole("button", { name: "Отменить заказ" }), null);
+    await user.click(dialog.getByRole("button", { name: /^Отменить оплату/ }));
+    assert.equal(deletes, 0);
+    await user.click(dialog.getByRole("button", { name: "Да, отменить оплату" }));
+    await waitFor(() => assert.equal((dialog.getByRole("spinbutton") as HTMLInputElement).value, "10000"));
+    assert.equal(deletes, 1);
+    assert.ok(dialog.getByRole("button", { name: "Отменить заказ" }));
+    assert.equal((await f.repo.publicOrder(f.created.token)).order.paid, 0);
+  } finally { f.sqlite.close(); }
+});
