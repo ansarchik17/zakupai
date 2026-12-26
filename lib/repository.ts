@@ -298,16 +298,10 @@ export class Repository {
     ).flat();
     const { results: rows } = await this.db
       .prepare(
-        "SELECT o.*,COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id=o.id AND p.reversed_at IS NULL),0) AS paid FROM orders o WHERE workspace_id=? ORDER BY created_at DESC",
+        "SELECT o.id,o.campaign_id,o.number,o.customer,o.phone,o.comment,o.total,o.status,o.source,o.payment_reported,o.created_at,COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id=o.id AND p.reversed_at IS NULL),0) AS paid FROM orders o WHERE workspace_id=? ORDER BY created_at DESC",
       )
       .bind(workspace.id)
-      .all<
-        Order & {
-          public_token: string;
-          fingerprint: string;
-          idempotency_key: string;
-        }
-      >();
+      .all<Omit<Order, "items" | "payments">>();
     const { results: items } = await this.db
       .prepare(
         "SELECT i.* FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.workspace_id=?",
@@ -320,20 +314,13 @@ export class Repository {
       )
       .bind(workspace.id)
       .all<Payment & { order_id: string }>();
-    const orders: Order[] = rows.map(
-      ({
-        public_token: _token,
-        fingerprint: _fingerprint,
-        idempotency_key: _key,
-        ...o
-      }) => ({
-        ...o,
-        items: items.filter((i) => i.order_id === o.id),
-        payments: payments
-          .filter((p) => p.order_id === o.id)
-          .map(({ id, amount, created_at }) => ({ id, amount, created_at })),
-      }),
-    );
+    const orders: Order[] = rows.map((o) => ({
+      ...o,
+      items: items.filter((i) => i.order_id === o.id),
+      payments: payments
+        .filter((p) => p.order_id === o.id)
+        .map(({ id, amount, created_at }) => ({ id, amount, created_at })),
+    }));
     const { results: activity } = await this.db
       .prepare(
         "SELECT id,action,actor,created_at FROM activity WHERE workspace_id=? ORDER BY created_at DESC LIMIT 12",

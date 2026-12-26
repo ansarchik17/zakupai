@@ -164,6 +164,15 @@ try {
     body: { status: "open" },
   });
 }
+const edited = { name: p.name, description: p.description, price: p.price + 1, sizes: p.sizes, colors: p.colors, image: p.image };
+await api(`/api/products/${p.id}`, { method: "PATCH", body: edited, status: 401 });
+await api(`/api/products/${p.id}`, { method: "PATCH", auth: true, body: edited });
+await api("/api/checkout", {
+  method: "POST", status: 409,
+  body: { ...input, expectedTotal: p.price * 2, idempotencyKey: crypto.randomUUID() },
+});
+await api(`/api/products/${p.id}`, { method: "PATCH", auth: true, body: { ...edited, price: p.price } });
+await api(`/api/campaigns/${c.id}`, { method: "PATCH", auth: true, body: { name: c.name, supplier: c.supplier } });
 await api("/api/export", { status: 401 });
 const exported = await api("/api/export?type=procurement", { auth: true });
 assert.ok(exported.includes("Полностью оплачено"));

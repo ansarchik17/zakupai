@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Check,
@@ -19,36 +20,37 @@ import {
   dateText,
   request,
 } from "./primitives";
-import { money } from "@/lib/domain";
+import { collecting, money } from "@/lib/domain";
 import type { Product, PublicCampaign, Workspace } from "@/lib/domain";
+import { clearOrder, orderKey, useCart } from "./use-cart";
+import type { CartItem } from "./use-cart";
 
-type CartItem = {
-  product: Product;
-  size: string;
-  color: string;
-  quantity: number;
-};
 export function Shop({
   campaign,
   workspace,
   products,
+  productId,
 }: {
   campaign: PublicCampaign;
   workspace: Pick<Workspace, "name" | "pickup" | "kaspi_url" | "is_demo">;
   products: Product[];
+  /** Opens this product at once: the link sent to WhatsApp names it. */
+  productId?: string;
 }) {
-  const [cart, setCart] = useState<CartItem[]>([]),
-    [selected, setSelected] = useState<Product | null>(null),
+  const [cart, setCart] = useCart(campaign.id, products),
+    [selected, setSelected] = useState<Product | null>(
+      () => products.find((p) => p.id === productId) || null,
+    ),
+    [now, setNow] = useState(() => Date.now()),
     [checkout, setCheckout] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const attempt = useRef<{ payload: string; key: string } | null>(null),
-    open =
-      campaign.status === "open" && Date.parse(campaign.closes_at) > Date.now();
+  const router = useRouter(),
+    open = collecting(campaign, now);
   useEffect(() => {
-    const id = new URL(location.href).searchParams.get("product");
-    if (id) setSelected(products.find((p) => p.id === id) || null);
-  }, [products]);
+    const timer = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, []);
   const total = cart.reduce((s, i) => s + i.product.price * i.quantity, 0),
     count = cart.reduce((s, i) => s + i.quantity, 0);
   const add = (item: CartItem) => {
@@ -62,12 +64,12 @@ export function Shop({
       setError("В одном заказе можно выбрать до 20 единиц каждого варианта.");
       return;
     }
-    setCart((prev) =>
+    setCart(
       existing
-        ? prev.map((i) =>
+        ? cart.map((i) =>
             i === existing ? { ...i, quantity: i.quantity + item.quantity } : i,
           )
-        : [...prev, item],
+        : [...cart, item],
     );
     setError("");
     setSelected(null);
@@ -209,18 +211,20 @@ export function Shop({
                     quantity: i.quantity,
                   })),
                 };
-              const payload = JSON.stringify(d);
-              if (attempt.current?.payload !== payload)
-                attempt.current = { payload, key: crypto.randomUUID() };
               setBusy(true);
               setError("");
               try {
+                const idempotencyKey = await orderKey(
+                  campaign.id,
+                  JSON.stringify(d),
+                );
                 const result = await request<{ token: string }>(
                   "/api/checkout",
                   "POST",
-                  { ...d, idempotencyKey: attempt.current.key },
+                  { ...d, idempotencyKey },
                 );
-                location.assign(`/order/${result.token}`);
+                clearOrder(campaign.id);
+                router.push(`/order/${result.token}`);
               } catch (e) {
                 setError(
                   e instanceof Error ? e.message : "Не удалось оформить заказ",
@@ -248,7 +252,7 @@ export function Shop({
                   aria-label={`Убрать ${i.product.name}`}
                   disabled={busy}
                   onClick={() =>
-                    setCart((prev) => prev.filter((_, j) => j !== n))
+                    setCart(cart.filter((_, j) => j !== n))
                   }
                 >
                   <X size={15} />

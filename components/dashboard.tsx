@@ -37,6 +37,7 @@ import {
   Empty,
   Photo,
   request,
+  RequestError,
   dateText,
 } from "./primitives";
 import {
@@ -74,19 +75,27 @@ export function Dashboard({
   initial,
   userName,
   userRole = "organizer",
+  initialView,
 }: {
   initial: DashboardData | null;
   userName: string;
   userRole?: "admin" | "organizer";
+  initialView?: string;
 }) {
   const [data, setData] = useState(initial),
-    [view, setView] = useState("orders"),
+    [view, setView] = useState(() =>
+      initialView &&
+      [...views.map((v) => v.id), "settings"].includes(initialView)
+        ? initialView
+        : "orders",
+    ),
     [query, setQuery] = useState(""),
     [filter, setFilter] = useState("all"),
     [campaign, setCampaign] = useState(""),
     [modal, setModal] = useState<FormKind>(null),
     [editing, setEditing] = useState<string | null>(null),
     [confirming, setConfirming] = useState<string | null>(null),
+    [sync, setSync] = useState<"ok" | "offline" | "expired">("ok"),
     [now, setNow] = useState(() => Date.now()),
     [selectedId, setSelectedId] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
@@ -99,11 +108,6 @@ export function Dashboard({
   const readGeneration = useRef(0);
   const mutationPending = useRef(false);
   useEffect(() => {
-    const value = new URL(location.href).searchParams.get("view");
-    if (value && [...views.map((v) => v.id), "settings"].includes(value))
-      setView(value);
-  }, []);
-  useEffect(() => {
     if (!notice) return;
     const id = setTimeout(() => setNotice(""), 4000);
     return () => clearTimeout(id);
@@ -112,16 +116,24 @@ export function Dashboard({
     const timer = setInterval(() => setNow(Date.now()), 15000);
     return () => clearInterval(timer);
   }, []);
+  const noteFailure = useCallback((e: unknown) => {
+    if (!(e instanceof RequestError)) return;
+    if (e.status === 401) setSync("expired");
+    else if (e.status === 0 || e.status >= 500) setSync("offline");
+  }, []);
   const refresh = useCallback(async () => {
     const generation = ++readGeneration.current;
     const result = await request<{ data: DashboardData }>("/api/workspace");
-    if (generation === readGeneration.current) setData(result.data);
+    if (generation === readGeneration.current) {
+      setData(result.data);
+      setSync("ok");
+    }
   }, []);
   const hasWorkspace = Boolean(data);
   useEffect(() => {
     if (!hasWorkspace || busy) return;
     const update = () => {
-      if (!mutationPending.current) void refresh().catch(() => {});
+      if (!mutationPending.current) void refresh().catch(noteFailure);
     };
     const timer = setInterval(update, 15000);
     window.addEventListener("focus", update);
@@ -129,7 +141,7 @@ export function Dashboard({
       clearInterval(timer);
       window.removeEventListener("focus", update);
     };
-  }, [hasWorkspace, busy, refresh]);
+  }, [hasWorkspace, busy, refresh, noteFailure]);
   const run = async <T,>(
     action: () => Promise<T>,
     message = "Изменения сохранены",
@@ -146,11 +158,13 @@ export function Dashboard({
       setNotice(message);
       try {
         await refresh();
-      } catch {
+      } catch (e) {
+        noteFailure(e);
         setError("Действие сохранено. Не удалось обновить список — обновите страницу, когда связь восстановится.");
       }
       return true;
     } catch (e) {
+      noteFailure(e);
       setError(e instanceof Error ? e.message : "Не удалось сохранить");
       return false;
     } finally {
@@ -311,9 +325,14 @@ export function Dashboard({
   return (
     <div className="app-shell">
       <aside className={`sidebar ${menu ? "mobile-open" : ""}`}>
-        <a href="/" className="brand-link">
+        <button
+          type="button"
+          className="brand-link"
+          aria-label="Открыть заказы"
+          onClick={() => changeView("orders")}
+        >
           <Logo />
-        </a>
+        </button>
         <div className="workspace-switch">
           <span className="workspace-avatar">
             {initials(data.workspace.name)}
@@ -406,14 +425,32 @@ export function Dashboard({
             <strong>{currentLabel}</strong>
           </div>
           <div className="topbar-right">
-            <span className="live-dot" />
-            Данные сохранены
+            {sync === "ok" ? <span className="live-dot" /> : null}
+            {sync === "ok"
+              ? "Данные сохранены"
+              : sync === "expired"
+                ? "Вход истёк"
+                : "Нет связи"}
             <span className="topbar-date">
               {dateText(new Date().toISOString())}
             </span>
           </div>
         </header>
         <main className="dashboard-main">
+          {sync !== "ok" ? (
+            <div role="status" className="error-banner">
+              {sync === "expired" ? (
+                <>
+                  Вход истёк. На экране старые данные, изменения не сохранятся.
+                  <a className="button secondary" href="/login">
+                    Войти снова
+                  </a>
+                </>
+              ) : (
+                "Нет связи с сервером. На экране старые данные. Обновим их сами, когда связь появится."
+              )}
+            </div>
+          ) : null}
           {data.workspace.is_demo ? (
             <div className="demo-banner">
               <Sparkles size={15} />
@@ -664,9 +701,11 @@ export function Dashboard({
                   )}
                   <div className="table-footer">
                     Показано {orders.length} из {scoped.length} заказов
-                    <span>
-                      <span className="live-dot" /> Сохранено в кабинете
-                    </span>
+                    {sync === "ok" ? (
+                      <span>
+                        <span className="live-dot" /> Сохранено в кабинете
+                      </span>
+                    ) : null}
                   </div>
                 </section>
                 <aside className="order-aside">

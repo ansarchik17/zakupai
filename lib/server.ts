@@ -2,6 +2,7 @@ import { ZodError } from "zod";
 import { currentUser } from "./auth";
 import { database } from "./database";
 import { AppError } from "./domain";
+import { validationMessage } from "./validation-message";
 import { Repository } from "./repository";
 export { database } from "./database";
 export function repository() {
@@ -49,10 +50,7 @@ export function api(handler: (request: Request) => Promise<unknown>) {
       if (e instanceof ZodError)
         return Response.json(
           {
-            error: e.issues
-              .map((i) => `${i.path.join(".")}: ${i.message}`)
-              .slice(0, 3)
-              .join(". "),
+            error: validationMessage(e),
           },
           { status: 400 },
         );
