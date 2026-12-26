@@ -10,6 +10,7 @@
     "dev": "node scripts/run-framework.mjs dev",
     "local": "node scripts/start-local.mjs",
     "build": "node scripts/run-framework.mjs build",
+    "build:vercel": "node scripts/migrate-turso.mjs && next build",
     "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
@@ -19,11 +20,13 @@
     "admin:configure": "node scripts/configure-admin.mjs",
     "mail:relay": "node --env-file-if-exists=.env.smtp scripts/smtp-relay.mjs",
     "test:auth:http": "node tests/run-auth-http.mjs",
+    "test:auth:http:node": "node tests/run-auth-http.mjs --node",
     "smtp:configure": "node scripts/configure-smtp.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
     "@hookform/resolvers": "^5.7.1",
+    "@libsql/client": "0.18.0",
     "@noble/hashes": "2.4.0",
     "@shadcn/react": "^0.3.0",
     "class-variance-authority": "0.7.1",

@@ -80,10 +80,29 @@ export class AuthRepository {
     return this.emailSecret;
   }
 
-  async bootstrap(config: { email?: string; hash?: string; name?: string }) {
-    if (!config.email || !config.hash) return;
+  async bootstrap(config: {
+    email?: string;
+    hash?: string;
+    password?: string;
+    name?: string;
+  }) {
+    if (!config.email || !(config.hash || config.password)) return;
     const address = email.parse(config.email);
-    if (!/^scrypt\$32768\$8\$3\$[a-f0-9]{32}\$[a-f0-9]{64}$/.test(config.hash))
+    let hash = config.hash;
+    if (!hash) {
+      const existing = await this.db
+        .prepare("SELECT id FROM users WHERE email=?")
+        .bind(address)
+        .first();
+      if (existing) return;
+      if (config.password!.length < 10 || config.password!.length > 128)
+        throw new AppError(
+          "Пароль администратора в настройках сервера должен быть от 10 до 128 символов",
+          503,
+        );
+      hash = await hashPassword(config.password!);
+    }
+    if (!/^scrypt\$32768\$8\$3\$[a-f0-9]{32}\$[a-f0-9]{64}$/.test(hash))
       throw new Error("Invalid bootstrap password hash");
     // Bootstrap can create an administrator, never promote an existing account.
     await this.db
@@ -94,7 +113,7 @@ export class AuthRepository {
         crypto.randomUUID(),
         address,
         config.name || "Ansar",
-        config.hash,
+        hash,
         now(),
       )
       .run();

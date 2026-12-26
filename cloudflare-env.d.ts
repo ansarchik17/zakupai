@@ -4,6 +4,7 @@ declare namespace Cloudflare {
     BUCKET?: R2Bucket;
     ZAKUPAI_ADMIN_EMAIL?: string;
     ZAKUPAI_ADMIN_PASSWORD_HASH?: string;
+    ZAKUPAI_ADMIN_PASSWORD?: string;
     ZAKUPAI_ADMIN_NAME?: string;
     ZAKUPAI_PUBLIC_URL?: string;
     SMTP_RELAY_URL?: string;
