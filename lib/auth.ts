@@ -12,6 +12,7 @@ export async function bootstrapAdmin() {
   await authRepository().bootstrap({
     email: env.ZAKUPAI_ADMIN_EMAIL,
     hash: env.ZAKUPAI_ADMIN_PASSWORD_HASH,
+    password: env.ZAKUPAI_ADMIN_PASSWORD,
     name: env.ZAKUPAI_ADMIN_NAME,
   });
 }
@@ -29,7 +30,10 @@ export async function administrator() {
   return authRepository().requireAdmin(user.id);
 }
 export function clientKey(request: Request) {
-  return request.headers.get("cf-connecting-ip") || "local";
+  // Only the header set by the hosting platform itself can be trusted.
+  const header =
+    process.env.ZAKUPAI_TARGET === "node" ? "x-real-ip" : "cf-connecting-ip";
+  return request.headers.get(header) || "local";
 }
 export function sessionResponse(
   request: Request,
