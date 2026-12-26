@@ -29,11 +29,14 @@ export async function administrator() {
   if (!user) throw new AppError("Войдите в аккаунт", 401);
   return authRepository().requireAdmin(user.id);
 }
-export function clientKey(request: Request) {
-  // Only the header set by the hosting platform itself can be trusted.
+/** Address set by the hosting proxy, never by the visitor; null when unknown. */
+export function clientIp(request: Request) {
   const header =
     process.env.ZAKUPAI_TARGET === "node" ? "x-real-ip" : "cf-connecting-ip";
-  return request.headers.get(header) || "local";
+  return request.headers.get(header);
+}
+export function clientKey(request: Request) {
+  return clientIp(request) || "local";
 }
 export function sessionResponse(
   request: Request,

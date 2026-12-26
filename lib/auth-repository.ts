@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AppError } from "./domain.ts";
 import type { Database } from "./repository.ts";
+import { consumeLimit } from "./rate-limit.ts";
 import {
   dummyPasswordHash,
   hashPassword,
@@ -143,16 +144,7 @@ export class AuthRepository {
   }
 
   async limit(key: string, maximum: number, seconds = 900) {
-    const time = now(),
-      until = new Date(Date.now() + seconds * 1000).toISOString();
-    const hashed = await tokenHash(key);
-    const result = await this.db
-      .prepare(
-        "INSERT INTO auth_limits (key,attempts,resets_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN resets_at<=? THEN 1 ELSE attempts+1 END,resets_at=CASE WHEN resets_at<=? THEN excluded.resets_at ELSE resets_at END RETURNING attempts",
-      )
-      .bind(hashed, until, time, time)
-      .first<{ attempts: number }>();
-    if (!result || result.attempts > maximum)
+    if (!(await consumeLimit(this.db, key, maximum, seconds)))
       throw new AppError(
         seconds <= 60
           ? "Повторно запросить код можно через минуту."

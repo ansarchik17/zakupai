@@ -40,7 +40,7 @@ process.argv = [
   "dev",
   "--port",
   String(port),
-  "--hostname",
+  "--host",
   "127.0.0.1",
 ];
 await import(framework.href);
