@@ -21,14 +21,14 @@ mkdirSync("work", { recursive: true });
 const directory = mkdtempSync(resolve("work/component-tests-"));
 const outfile = resolve(directory, "components.mjs");
 await build({
-  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard";', resolveDir: process.cwd(), loader: "tsx" },
+  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {restoreCart, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
   outfile, bundle: true, packages: "external", platform: "node", format: "esm", jsx: "automatic",
   plugins: [{ name: "test-navigation", setup(build) {
     build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "test" }));
     build.onLoad({ filter: /.*/, namespace: "test" }, () => ({ contents: "export const useRouter=()=>({replace(){},refresh(){}});" }));
   } }],
 });
-const { OrderDetails, Dashboard } = await import(pathToFileURL(outfile).href);
+const { OrderDetails, Dashboard, restoreCart, orderKey } = await import(pathToFileURL(outfile).href);
 const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); globalThis.fetch = originalFetch; history.replaceState({}, "", "/"); });
 after(() => { dom.window.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -224,5 +224,84 @@ test("ошибочная оплата отменяется в деталях з�
     assert.equal(deletes, 1);
     assert.ok(dialog.getByRole("button", { name: "Отменить заказ" }));
     assert.equal((await f.repo.publicOrder(f.created.token)).order.paid, 0);
+  } finally { f.sqlite.close(); }
+});
+
+test("закрытие сбора требует подтверждения, закрытый сбор можно открыть, истёкший завершается сразу", async () => {
+  const f = await fixture();
+  try {
+    await f.repo.setOrderStatus("ui-owner", f.created.id, { status: "cancelled", expectedStatus: "new" });
+    const sent: string[] = [];
+    globalThis.fetch = async (url, init) => {
+      if (init?.method === "PATCH") {
+        const { status } = JSON.parse(String(init.body));
+        sent.push(status);
+        await f.repo.setCampaign("ui-owner", String(url).split("/").pop()!, status);
+        return json({ ok: true });
+      }
+      return json({ data: await f.repo.dashboard("ui-owner") });
+    };
+    const show = async () => render(React.createElement(Dashboard, { initial: await f.repo.dashboard("ui-owner"), userName: "Тест", initialView: "campaigns" }));
+    await show();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Закрыть сбор" }));
+    assert.deepEqual(sent, []);
+    await user.click(screen.getByRole("button", { name: "Да, закрыть" }));
+    await user.click(await screen.findByRole("button", { name: "Открыть сбор снова" }));
+    await screen.findByRole("button", { name: "Закрыть сбор" });
+    assert.deepEqual(sent, ["closed", "open"]);
+    cleanup();
+    f.sqlite.prepare("UPDATE campaigns SET closes_at='2020-01-01T00:00:00.000Z'").run();
+    await show();
+    await user.click(screen.getByRole("button", { name: "Завершить" }));
+    await user.click(screen.getByRole("button", { name: "Да, завершить" }));
+    await waitFor(() => assert.equal((screen.getByRole("button", { name: "Завершена" }) as HTMLButtonElement).disabled, true));
+    assert.deepEqual(sent, ["closed", "open", "completed"]);
+  } finally { f.sqlite.close(); }
+});
+
+test("новый заказ не предлагает закупку с истёкшим сроком", async () => {
+  const f = await fixture();
+  try {
+    await f.repo.createCampaign("ui-owner", { name: "Истёкшая", closesAt: new Date(Date.now() + 60000).toISOString() });
+    f.sqlite.prepare("UPDATE campaigns SET closes_at='2020-01-01T00:00:00.000Z',created_at='2099-01-01' WHERE name='Истёкшая'").run();
+    render(React.createElement(Dashboard, { initial: await f.repo.dashboard("ui-owner"), userName: "Тест" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Добавить заказ" }));
+    const options = within(screen.getByLabelText("Закупка")).getAllByRole("option");
+    assert.deepEqual(options.map((o) => o.textContent), ["Тестовая закупка"]);
+  } finally { f.sqlite.close(); }
+});
+
+test("кабинет сообщает об истёкшем входе и потере связи", async () => {
+  const f = await fixture();
+  try {
+    let answer: () => Promise<Response> = async () => json({ error: "Войдите" }, 401);
+    globalThis.fetch = async () => answer();
+    render(React.createElement(Dashboard, { initial: f.data, userName: "Тест" }));
+    const focus = () => act(async () => { window.dispatchEvent(new dom.window.Event("focus")); });
+    assert.ok(screen.getByText(/Данные сохранены/));
+    await focus();
+    await waitFor(() => assert.ok(screen.getByRole("link", { name: "Войти снова" })));
+    assert.equal(screen.queryByText(/Данные сохранены/), null);
+    answer = async () => { throw new TypeError("Failed to fetch"); };
+    await focus();
+    await waitFor(() => assert.ok(screen.getByText(/Нет связи с сервером/)));
+    answer = async () => json({ data: await f.repo.dashboard("ui-owner") });
+    await focus();
+    await waitFor(() => assert.ok(screen.getByText(/Данные сохранены/)));
+  } finally { f.sqlite.close(); }
+});
+
+test("корзина восстанавливается по текущим ценам, повтор заказа сохраняет ключ", async () => {
+  const f = await fixture();
+  try {
+    const [product] = f.data.products, good = { id: product.id, size: "M", color: "Белый", quantity: 2 };
+    const raw = JSON.stringify([good, { ...good, size: "XXL" }, { ...good, id: "gone" }, { ...good, quantity: 0.5 }, null]);
+    const cart = restoreCart(raw, [{ ...product, price: 777 }]);
+    assert.deepEqual(cart.map((i: { quantity: number; product: { price: number } }) => [i.quantity, i.product.price]), [[2, 777]]);
+    assert.deepEqual([restoreCart("", [product]), restoreCart("{битый", [product]), restoreCart("{}", [product])], [[], [], []]);
+    const key = await orderKey("c1", "заказ 1");
+    assert.equal(await orderKey("c1", "заказ 1"), key);
+    assert.notEqual(await orderKey("c1", "заказ 2"), key);
   } finally { f.sqlite.close(); }
 });

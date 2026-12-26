@@ -43,6 +43,10 @@ export const campaignInput = z
     closesAt: z.string().datetime(),
   })
   .strict();
+/** Editing: an omitted deadline stays as it is. */
+export const campaignEditInput = campaignInput
+  .extend({ closesAt: z.string().datetime().optional() })
+  .strict();
 export const productInput = z
   .object({
     campaignId: z.string().uuid(),
@@ -64,6 +68,9 @@ export const productInput = z
       ),
   })
   .strict();
+export const productEditInput = productInput
+  .omit({ campaignId: true })
+  .strict();
 export const checkoutInput = z
   .object({
     campaignId: z.string().uuid(),
@@ -79,6 +86,8 @@ export const checkoutInput = z
     comment: z.string().trim().max(500).default(""),
     consent: z.literal(true),
     idempotencyKey: z.string().uuid(),
+    /** What the buyer saw on screen; the order is refused if prices changed. */
+    expectedTotal: z.number().int().optional(),
     items: z
       .array(
         z
@@ -125,8 +134,8 @@ export const statusLabels: Record<string, string> = {
 export const nextStatuses: Record<string, string[]> = {
   new: ["purchased", "cancelled"],
   purchased: ["received", "cancelled"],
-  received: ["ready"],
-  ready: ["delivered"],
+  received: ["ready", "cancelled"],
+  ready: ["delivered", "cancelled"],
   delivered: [],
   cancelled: [],
 };
@@ -167,6 +176,10 @@ export type Workspace = {
   kaspi_url: string;
   created_at: string;
 };
+export const collecting = (
+  c: Pick<Campaign, "status" | "closes_at">,
+  time: number,
+) => c.status === "open" && Date.parse(c.closes_at) > time;
 export type Campaign = {
   id: string;
   workspace_id: string;

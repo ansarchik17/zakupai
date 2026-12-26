@@ -150,23 +150,41 @@ export function Photo({
     </span>
   );
 }
+/** `status` is the HTTP code, or 0 when the server was not reached. */
+export class RequestError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
 export async function request<T = Record<string, unknown>>(
   url: string,
   method = "GET",
   data?: unknown,
 ): Promise<T> {
-  const response = await fetch(url, {
-    method,
-    headers: data ? { "Content-Type": "application/json" } : undefined,
-    body: data ? JSON.stringify(data) : undefined,
-    cache: "no-store",
-  });
-  const result: unknown = await response.json();
-  if (!response.ok)
-    throw new Error(
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers: data ? { "Content-Type": "application/json" } : undefined,
+      body: data ? JSON.stringify(data) : undefined,
+      cache: "no-store",
+    });
+  } catch {
+    throw new RequestError(
+      "Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.",
+      0,
+    );
+  }
+  // An error page from the hosting is not JSON.
+  const result: unknown = await response.json().catch(() => null);
+  if (!response.ok || result === null)
+    throw new RequestError(
       result && typeof result === "object" && "error" in result
         ? String(result.error)
-        : "Не удалось выполнить действие",
+        : "Не удалось выполнить действие. Попробуйте ещё раз.",
+      response.status,
     );
   return result as T;
 }

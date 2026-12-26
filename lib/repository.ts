@@ -8,7 +8,9 @@ import {
   workspaceInput,
   settingsInput,
   campaignInput,
+  campaignEditInput,
   productInput,
+  productEditInput,
 } from "./domain.ts";
 import { clientNetwork, consumeLimit } from "./rate-limit.ts";
 import type {
@@ -144,6 +146,31 @@ export class Repository {
       );
     }
   }
+  async updateCampaign(owner: string, id: string, input: unknown) {
+    const w = await this.requireWorkspace(owner),
+      d = campaignEditInput.parse(input);
+    if (d.closesAt && Date.parse(d.closesAt) <= Date.now())
+      throw new AppError("Дата завершения должна быть в будущем");
+    const changed = await this.db
+      .prepare(
+        "UPDATE campaigns SET name=?,supplier=?,closes_at=COALESCE(?,closes_at) WHERE id=? AND workspace_id=? AND status!='completed'",
+      )
+      .bind(
+        d.name,
+        d.supplier,
+        d.closesAt ? new Date(d.closesAt).toISOString() : null,
+        id,
+        w.id,
+      )
+      .run();
+    if (changed.meta.changes) return;
+    const exists = await this.db
+      .prepare("SELECT id FROM campaigns WHERE id=? AND workspace_id=?")
+      .bind(id, w.id)
+      .first();
+    if (!exists) throw new AppError("Закупка не найдена", 404);
+    throw new AppError("Закупка уже завершена", 409);
+  }
   async createProduct(owner: string, input: unknown) {
     const w = await this.requireWorkspace(owner),
       d = productInput.parse(input);
@@ -173,6 +200,27 @@ export class Repository {
       )
       .run();
     return id;
+  }
+  /** Placed orders keep their own copy of the name and price. */
+  async updateProduct(owner: string, id: string, input: unknown) {
+    const w = await this.requireWorkspace(owner),
+      d = productEditInput.parse(input);
+    const changed = await this.db
+      .prepare(
+        "UPDATE products SET name=?,description=?,price=?,sizes=?,colors=?,image=? WHERE id=? AND workspace_id=?",
+      )
+      .bind(
+        d.name,
+        d.description,
+        d.price,
+        JSON.stringify([...new Set(d.sizes)]),
+        JSON.stringify([...new Set(d.colors)]),
+        d.image,
+        id,
+        w.id,
+      )
+      .run();
+    if (!changed.meta.changes) throw new AppError("Товар не найден", 404);
   }
   async toggleProduct(owner: string, id: string, active: boolean) {
     const w = await this.requireWorkspace(owner);
@@ -250,16 +298,10 @@ export class Repository {
     ).flat();
     const { results: rows } = await this.db
       .prepare(
-        "SELECT o.*,COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id=o.id AND p.reversed_at IS NULL),0) AS paid FROM orders o WHERE workspace_id=? ORDER BY created_at DESC",
+        "SELECT o.id,o.campaign_id,o.number,o.customer,o.phone,o.comment,o.total,o.status,o.source,o.payment_reported,o.created_at,COALESCE((SELECT SUM(amount) FROM payments p WHERE p.order_id=o.id AND p.reversed_at IS NULL),0) AS paid FROM orders o WHERE workspace_id=? ORDER BY created_at DESC",
       )
       .bind(workspace.id)
-      .all<
-        Order & {
-          public_token: string;
-          fingerprint: string;
-          idempotency_key: string;
-        }
-      >();
+      .all<Omit<Order, "items" | "payments">>();
     const { results: items } = await this.db
       .prepare(
         "SELECT i.* FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.workspace_id=?",
@@ -272,20 +314,13 @@ export class Repository {
       )
       .bind(workspace.id)
       .all<Payment & { order_id: string }>();
-    const orders: Order[] = rows.map(
-      ({
-        public_token: _token,
-        fingerprint: _fingerprint,
-        idempotency_key: _key,
-        ...o
-      }) => ({
-        ...o,
-        items: items.filter((i) => i.order_id === o.id),
-        payments: payments
-          .filter((p) => p.order_id === o.id)
-          .map(({ id, amount, created_at }) => ({ id, amount, created_at })),
-      }),
-    );
+    const orders: Order[] = rows.map((o) => ({
+      ...o,
+      items: items.filter((i) => i.order_id === o.id),
+      payments: payments
+        .filter((p) => p.order_id === o.id)
+        .map(({ id, amount, created_at }) => ({ id, amount, created_at })),
+    }));
     const { results: activity } = await this.db
       .prepare(
         "SELECT id,action,actor,created_at FROM activity WHERE workspace_id=? ORDER BY created_at DESC LIMIT 12",
@@ -383,6 +418,11 @@ export class Repository {
     });
     if (total > 100000000)
       throw new AppError("Сумма заказа превышает допустимую");
+    if (d.expectedTotal !== undefined && d.expectedTotal !== total)
+      throw new AppError(
+        "Цена изменилась. Обновите страницу и проверьте сумму заказа.",
+        409,
+      );
     // After the replay check and validation, so retries and typos cost nothing.
     if (buyer) await this.limitOrders(d.campaignId, d.phone, buyer.ip);
     const id = uuid(),
@@ -561,6 +601,12 @@ export class Repository {
           time,
           id,
         ),
+      // The report is handled: the buyer can report the next payment.
+      this.db
+        .prepare(
+          "UPDATE orders SET payment_reported=0 WHERE id=? AND EXISTS (SELECT 1 FROM payments WHERE id=?)",
+        )
+        .bind(orderId, id),
     ]);
     if (!result[0].meta.changes) {
       const replay = await this.db

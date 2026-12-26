@@ -4,7 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { Repository } from "../lib/repository.ts";
 import type { Database } from "../lib/repository.ts";
-import { csv, procurement, settingsInput } from "../lib/domain.ts";
+import { checkoutInput, csv, procurement, productInput, settingsInput } from "../lib/domain.ts";
+import { validationMessage } from "../lib/validation-message.ts";
 
 function setup() {
   const sqlite = new DatabaseSync(":memory:");
@@ -480,5 +481,84 @@ test("повтор запроса и ошибка в заказе не расх�
   for (let i = 0; i < 30; i++)
     await assert.rejects(() => f.repo.createOrder({ ...f.input(), items: [{ ...input.items[0], size: "99" }] }, undefined, buyer), { status: 409 });
   await f.repo.createOrder(f.input(), undefined, buyer);
+  f.sqlite.close();
+});
+test("после подтверждения оплаты покупатель может сообщить о следующей", async () => {
+  const f = await fixture(), order = await f.repo.createOrder(f.input());
+  const reported = async () => (await f.repo.publicOrder(order.token)).order.payment_reported;
+  await f.repo.reportPayment(order.token);
+  await assert.rejects(() => f.repo.pay("owner-a", order.id, { amount: 99999, idempotencyKey: crypto.randomUUID() }));
+  assert.equal(await reported(), 1);
+  const payment = { amount: 5000, idempotencyKey: crypto.randomUUID() };
+  await f.repo.pay("owner-a", order.id, payment);
+  assert.equal(await reported(), 0);
+  await f.repo.reportPayment(order.token);
+  // A repeated request for the old payment must not hide the new report.
+  await f.repo.pay("owner-a", order.id, payment);
+  assert.equal(await reported(), 1);
+  f.sqlite.close();
+});
+test("закупку и товар меняет только владелец, оформленный заказ не меняется", async () => {
+  const f = await fixture(), order = await f.repo.createOrder(f.input());
+  await f.repo.createWorkspace("owner-b", { name: "Чужая группа" });
+  const product = { name: "Кеды", price: 20000, sizes: ["40"], colors: ["Синий"] };
+  await assert.rejects(() => f.repo.updateProduct("owner-b", f.productId, product), { status: 404 });
+  await assert.rejects(() => f.repo.updateCampaign("owner-b", f.campaignId, { name: "Взлом" }), { status: 404 });
+  await f.repo.updateProduct("owner-a", f.productId, product);
+  const saved = (await f.repo.shop(f.campaignId)).products[0];
+  assert.deepEqual([saved.name, saved.price, saved.sizes], ["Кеды", 20000, ["40"]]);
+  assert.equal((await f.repo.publicOrder(order.token)).order.total, 29000);
+
+  f.sqlite.prepare("UPDATE campaigns SET closes_at='2020-01-01T00:00:00.000Z'").run();
+  await f.repo.updateCampaign("owner-a", f.campaignId, { name: "Новое имя", supplier: "Рынок" });
+  const campaign = async () => (await f.repo.dashboard("owner-a"))!.campaigns[0];
+  assert.deepEqual([(await campaign()).name, (await campaign()).closes_at], ["Новое имя", "2020-01-01T00:00:00.000Z"]);
+  await assert.rejects(() => f.repo.updateCampaign("owner-a", f.campaignId, { name: "Имя", closesAt: "2020-02-01T00:00:00.000Z" }), /в будущем/);
+  await f.repo.updateCampaign("owner-a", f.campaignId, { name: "Имя", closesAt: new Date(Date.now() + 86400000).toISOString() });
+  await f.repo.createOrder({ ...f.input(), items: [{ productId: f.productId, size: "40", color: "Синий", quantity: 1 }] });
+  f.sqlite.prepare("UPDATE campaigns SET status='completed'").run();
+  await assert.rejects(() => f.repo.updateCampaign("owner-a", f.campaignId, { name: "Поздно" }), { status: 409 });
+  f.sqlite.close();
+});
+test("заказ по устаревшей цене отклоняется", async () => {
+  const f = await fixture();
+  await f.repo.createOrder({ ...f.input(), expectedTotal: 29000 });
+  await assert.rejects(() => f.repo.createOrder({ ...f.input(), expectedTotal: 28000 }), /Цена изменилась/);
+  f.sqlite.close();
+});
+test("полученный, но не забранный заказ отменяется после отмены оплаты", async () => {
+  for (const last of ["received", "ready"]) {
+    const f = await fixture(), order = await f.repo.createOrder(f.input());
+    const payment = await f.repo.pay("owner-a", order.id, { amount: 29000, idempotencyKey: crypto.randomUUID() });
+    const steps = ["new", "purchased", "received", "ready"];
+    for (let i = 0; i < steps.indexOf(last); i++)
+      await f.repo.setOrderStatus("owner-a", order.id, { expectedStatus: steps[i], status: steps[i + 1] });
+    const cancel = () => f.repo.setOrderStatus("owner-a", order.id, { expectedStatus: last, status: "cancelled" });
+    await assert.rejects(cancel, /отмените оплату/);
+    await f.repo.reversePayment("owner-a", order.id, payment.id);
+    await cancel();
+    await f.repo.setCampaign("owner-a", f.campaignId, "completed");
+    f.sqlite.close();
+  }
+});
+test("ошибки проверки написаны без технических слов", async () => {
+  const f = await fixture();
+  const message = (schema: typeof checkoutInput | typeof productInput, input: unknown) => {
+    const result = schema.safeParse(input);
+    assert.equal(result.success, false);
+    return validationMessage(result.error!);
+  };
+  const texts = [
+    message(checkoutInput, { ...f.input(), customer: " а" }),
+    message(checkoutInput, { ...f.input(), phone: "123" }),
+    message(checkoutInput, { ...f.input(), consent: false }),
+    message(checkoutInput, { ...f.input(), items: [] }),
+    message(checkoutInput, { ...f.input(), extra: 1 }),
+    message(checkoutInput, null),
+    message(productInput, { campaignId: f.campaignId, name: "", price: 1.5, sizes: [], colors: ["x"] }),
+  ];
+  assert.equal(texts[0], "«Имя»: минимум символов — 2");
+  assert.equal(texts[1], "Укажите телефон в формате +7 700 123 45 67");
+  for (const text of texts) assert.doesNotMatch(text.replace(/Email|Kaspi/g, ""), /[a-z]/i, text);
   f.sqlite.close();
 });
