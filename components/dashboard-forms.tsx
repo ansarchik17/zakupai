@@ -3,13 +3,14 @@ import { useRef, useState } from "react";
 import { ArrowRight, Check, ChevronRight, Search } from "lucide-react";
 import { Button, Modal, Field, Empty, Photo, dateText } from "./primitives";
 import {
+  collecting,
   money,
   nextStatuses,
   paymentLabels,
   paymentStatus,
   statusLabels,
 } from "@/lib/domain";
-import type { DashboardData, Order } from "@/lib/domain";
+import type { Campaign, DashboardData, Order, Product } from "@/lib/domain";
 import { OrderCustomerLink } from "./order-customer-link";
 
 export const initials = (name: string) =>
@@ -38,58 +39,140 @@ export function PaymentBadge({ order }: { order: Order }) {
 }
 type FormProps = {
   data: DashboardData;
+  now: number;
   busy: boolean;
   error: string;
   onClose: () => void;
   onSubmit: (d: unknown) => void;
 };
-export function ProductForm({
-  data,
+const list = (value: FormDataEntryValue | null) =>
+  String(value)
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+export function CampaignForm({
+  campaign,
+  now,
   busy,
   error,
   onClose,
   onSubmit,
-}: FormProps) {
+}: Omit<FormProps, "data"> & { campaign?: Campaign }) {
+  const deadline = localDateTime(
+    campaign ? Date.parse(campaign.closes_at) : now + 7 * 86400000,
+  );
   return (
-    <Modal title="Добавить товар" onClose={onClose}>
+    <Modal
+      title={campaign ? "Изменить закупку" : "Новая закупка"}
+      onClose={onClose}
+    >
+      <form
+        className="modal-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget),
+            closesAt = String(f.get("closesAt"));
+          onSubmit({
+            name: f.get("name"),
+            supplier: f.get("supplier"),
+            // An expired deadline can stay while only the name is corrected.
+            ...(campaign && closesAt === deadline
+              ? {}
+              : { closesAt: new Date(closesAt).toISOString() }),
+          });
+        }}
+      >
+        <Field label="Название">
+          <input
+            name="name"
+            defaultValue={campaign?.name}
+            placeholder="Например, Обувь на весну"
+            required
+            maxLength={80}
+          />
+        </Field>
+        <Field label="Поставщик" hint="Покупатели его не видят.">
+          <input
+            name="supplier"
+            defaultValue={campaign?.supplier}
+            placeholder="Необязательно"
+            maxLength={100}
+          />
+        </Field>
+        <Field label="Сбор заказов до">
+          <input
+            name="closesAt"
+            type="datetime-local"
+            required
+            min={campaign ? undefined : localDateTime(now + 60000)}
+            defaultValue={deadline}
+          />
+        </Field>
+        {error ? (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <Button busy={busy} className="full">
+          {campaign ? "Сохранить" : "Открыть сбор заказов"}
+        </Button>
+      </form>
+    </Modal>
+  );
+}
+export function ProductForm({
+  data,
+  now,
+  product,
+  busy,
+  error,
+  onClose,
+  onSubmit,
+}: FormProps & { product?: Product }) {
+  return (
+    <Modal
+      title={product ? "Изменить товар" : "Добавить товар"}
+      onClose={onClose}
+    >
       <form
         className="modal-form"
         onSubmit={(e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
           onSubmit({
-            campaignId: f.get("campaignId"),
+            ...(product ? {} : { campaignId: f.get("campaignId") }),
             name: f.get("name"),
             description: f.get("description"),
             price: Number(f.get("price")),
-            sizes: String(f.get("sizes"))
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean),
-            colors: String(f.get("colors"))
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean),
+            sizes: list(f.get("sizes")),
+            colors: list(f.get("colors")),
             image: f.get("image"),
           });
         }}
       >
-        <Field label="Закупка">
-          <select name="campaignId" required>
-            {data.campaigns
-              .filter((c) => c.status === "open")
-              .map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-          </select>
-        </Field>
+        {product ? (
+          <p className="muted small-text">
+            В уже оформленных заказах цена и название не изменятся.
+          </p>
+        ) : (
+          <Field label="Закупка">
+            <select name="campaignId" required>
+              {data.campaigns
+                .filter((c) => collecting(c, now))
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+        )}
         <Field label="Название товара">
           <input
             name="name"
             required
             maxLength={80}
+            defaultValue={product?.name}
             placeholder="Например, Кроссовки Everyday"
           />
         </Field>
@@ -98,6 +181,7 @@ export function ProductForm({
             name="description"
             rows={2}
             maxLength={1500}
+            defaultValue={product?.description}
             placeholder="Что покупателю нужно знать о товаре"
           />
         </Field>
@@ -109,22 +193,29 @@ export function ProductForm({
             min={1}
             max={10000000}
             step={1}
+            defaultValue={product?.price}
             placeholder="14500"
           />
         </Field>
         <div className="form-columns">
           <Field label="Размеры через запятую">
-            <input name="sizes" required placeholder="36, 37, 38, 39" />
+            <input name="sizes" required defaultValue={product?.sizes.join(", ")} placeholder="36, 37, 38, 39" />
           </Field>
           <Field label="Цвета через запятую">
-            <input name="colors" required placeholder="Белый, Чёрный" />
+            <input name="colors" required defaultValue={product?.colors.join(", ")} placeholder="Белый, Чёрный" />
           </Field>
         </div>
         <Field
           label="Ссылка на фотографию"
           hint="Необязательно. Прямая ссылка https на изображение."
         >
-          <input name="image" type="url" placeholder="https://…" />
+          {/* Demo photos have local paths, which type="url" would reject. */}
+          <input
+            name="image"
+            type={product?.image.startsWith("/") ? "text" : "url"}
+            defaultValue={product?.image}
+            placeholder="https://…"
+          />
         </Field>
         {error ? (
           <p role="alert" className="error">
@@ -132,7 +223,7 @@ export function ProductForm({
           </p>
         ) : null}
         <Button className="full" busy={busy}>
-          Добавить товар
+          {product ? "Сохранить" : "Добавить товар"}
         </Button>
       </form>
     </Modal>
@@ -140,15 +231,18 @@ export function ProductForm({
 }
 export function ManualOrder({
   data,
+  now,
   busy,
   error,
   onClose,
   onSubmit,
 }: FormProps) {
-  const [campaign, setCampaign] = useState(
-      data.campaigns.find((c) => c.status === "open")?.id || "",
-    ),
+  const campaigns = data.campaigns.filter((c) => collecting(c, now)),
+    [chosen, setCampaign] = useState(""),
     [productId, setProductId] = useState("");
+  // The chosen campaign can expire while the form is open.
+  const campaign =
+    (campaigns.find((c) => c.id === chosen) || campaigns[0])?.id || "";
   const products = data.products.filter(
       (p) => p.campaign_id === campaign && p.active,
     ),
@@ -168,6 +262,7 @@ export function ManualOrder({
               phone: f.get("phone"),
               comment: f.get("comment"),
               consent: true,
+              expectedTotal: p.price * Number(f.get("quantity")),
               items: [
                 {
                   productId: p.id,
@@ -191,13 +286,11 @@ export function ManualOrder({
               setProductId("");
             }}
           >
-            {data.campaigns
-              .filter((c) => c.status === "open")
-              .map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+            {campaigns.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
           </select>
         </Field>
         <Field label="Товар">
@@ -482,6 +575,12 @@ export function OrderDetails({
               >
                 Отменить заказ
               </Button>
+            ) : null}
+            {nextStatuses[order.status]?.includes("cancelled") &&
+            order.paid > 0 ? (
+              <small className="muted">
+                Чтобы отменить заказ, сначала отмените оплату выше.
+              </small>
             ) : null}
           </div>
         </div>

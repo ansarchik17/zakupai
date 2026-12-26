@@ -17,6 +17,7 @@ import {
   Layers3,
   Menu,
   Package,
+  Pencil,
   Plus,
   Search,
   Settings2,
@@ -39,15 +40,15 @@ import {
   dateText,
 } from "./primitives";
 import {
+  CampaignForm,
   Customers,
   ManualOrder,
   OrderDetails,
   ProductForm,
   PaymentBadge,
   initials,
-  localDateTime,
 } from "./dashboard-forms";
-import { money, paymentStatus, procurement, statusLabels } from "@/lib/domain";
+import { collecting, money, paymentStatus, procurement, statusLabels } from "@/lib/domain";
 import type { DashboardData, PaymentReceipt } from "@/lib/domain";
 import { LogoutButton } from "./auth-forms";
 import { OrderCustomerLink } from "./order-customer-link";
@@ -84,6 +85,9 @@ export function Dashboard({
     [filter, setFilter] = useState("all"),
     [campaign, setCampaign] = useState(""),
     [modal, setModal] = useState<FormKind>(null),
+    [editing, setEditing] = useState<string | null>(null),
+    [confirming, setConfirming] = useState<string | null>(null),
+    [now, setNow] = useState(() => Date.now()),
     [selectedId, setSelectedId] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -104,6 +108,10 @@ export function Dashboard({
     const id = setTimeout(() => setNotice(""), 4000);
     return () => clearTimeout(id);
   }, [notice]);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, []);
   const refresh = useCallback(async () => {
     const generation = ++readGeneration.current;
     const result = await request<{ data: DashboardData }>("/api/workspace");
@@ -297,9 +305,7 @@ export function Dashboard({
   );
   const selected = data.orders.find((o) => o.id === selectedId),
     rows = procurement(data.orders, campaign || undefined),
-    openCampaign = data.campaigns.find(
-      (c) => c.status === "open" && Date.parse(c.closes_at) > Date.now(),
-    );
+    openCampaign = data.campaigns.find((c) => collecting(c, now));
   const currentLabel =
     view === "settings" ? "Настройки" : views.find((v) => v.id === view)?.label;
   return (
@@ -441,6 +447,8 @@ export function Dashboard({
                 <Button
                   onClick={() => {
                     setError("");
+                    setEditing(null);
+                    setNow(Date.now());
                     setModal(
                       view === "campaigns"
                         ? "campaign"
@@ -761,8 +769,18 @@ export function Dashboard({
                 const orders = data.orders.filter(
                     (o) => o.campaign_id === c.id && o.status !== "cancelled",
                   ),
-                  open =
-                    c.status === "open" && Date.parse(c.closes_at) > Date.now();
+                  open = collecting(c, now),
+                  // If the deadline passes while asking, the question is withdrawn.
+                  step = open ? "close" : "complete",
+                  expired = Date.parse(c.closes_at) <= now,
+                  changeStatus = async (status: string, message: string) => {
+                    await run(
+                      () =>
+                        request(`/api/campaigns/${c.id}`, "PATCH", { status }),
+                      message,
+                    );
+                    setConfirming(null);
+                  };
                 return (
                   <section className="panel campaign-card" key={c.id}>
                     <div className="campaign-card-top">
@@ -809,25 +827,25 @@ export function Dashboard({
                       >
                         <Copy size={17} />
                       </button>
+                      {c.status !== "completed" ? (
+                        <button
+                          className="icon-button"
+                          aria-label={`Изменить закупку ${c.name}`}
+                          title="Изменить название и срок"
+                          onClick={() => {
+                            setError("");
+                            setEditing(c.id);
+                            setModal("campaign");
+                          }}
+                        >
+                          <Pencil size={17} />
+                        </button>
+                      ) : null}
                       <Button
                         variant="ghost"
                         busy={busy}
                         disabled={c.status === "completed"}
-                        onClick={() =>
-                          run(
-                            () =>
-                              request(`/api/campaigns/${c.id}`, "PATCH", {
-                                status: open
-                                  ? "closed"
-                                  : c.status === "closed"
-                                    ? "completed"
-                                    : "closed",
-                              }),
-                            open
-                              ? "Сбор закрыт"
-                              : "Состояние закупки обновлено",
-                          )
-                        }
+                        onClick={() => setConfirming(`${step}:${c.id}`)}
                       >
                         {open
                           ? "Закрыть сбор"
@@ -836,6 +854,49 @@ export function Dashboard({
                             : "Завершить"}
                       </Button>
                     </div>
+                    {c.status === "closed" && !expired ? (
+                      <Button
+                        variant="secondary"
+                        className="full campaign-reopen"
+                        busy={busy}
+                        onClick={() => changeStatus("open", "Сбор снова открыт")}
+                      >
+                        Открыть сбор снова
+                      </Button>
+                    ) : null}
+                    {c.status !== "completed" && expired ? (
+                      <p className="muted small-text">
+                        Срок сбора истёк. Чтобы принимать заказы дальше, измените
+                        срок{c.status === "closed" ? " и откройте сбор снова" : ""}.
+                      </p>
+                    ) : null}
+                    {confirming === `${step}:${c.id}` && c.status !== "completed" ? (
+                      <div className="campaign-confirm" role="group" aria-label="Подтверждение">
+                        <small>
+                          {open
+                            ? "Закрыть сбор? Покупатели не смогут оформлять заказы, пока вы не откроете его снова."
+                            : "Завершить закупку? Вернуть её в работу будет нельзя."}
+                        </small>
+                        <Button
+                          variant="danger"
+                          busy={busy}
+                          onClick={() =>
+                            open
+                              ? changeStatus("closed", "Сбор закрыт")
+                              : changeStatus("completed", "Закупка завершена")
+                          }
+                        >
+                          {open ? "Да, закрыть" : "Да, завершить"}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => setConfirming(null)}
+                        >
+                          Оставить
+                        </Button>
+                      </div>
+                    ) : null}
                   </section>
                 );
               })}
@@ -916,6 +977,17 @@ export function Dashboard({
                             }
                           >
                             {p.active ? "Скрыть" : "Показать"}
+                          </button>
+                          <button
+                            className="text-link"
+                            aria-label={`Изменить товар ${p.name}`}
+                            onClick={() => {
+                              setError("");
+                              setEditing(p.id);
+                              setModal("product");
+                            }}
+                          >
+                            Изменить
                           </button>
                         </div>
                       </div>
@@ -1078,74 +1150,44 @@ export function Dashboard({
         </div>
       ) : null}
       {modal === "campaign" ? (
-        <Modal title="Новая закупка" onClose={closeModal}>
-          <form
-            className="modal-form"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              if (
-                await run(
-                  () =>
-                    request("/api/campaigns", "POST", {
-                      name: f.get("name"),
-                      supplier: f.get("supplier"),
-                      closesAt: new Date(
-                        String(f.get("closesAt")),
-                      ).toISOString(),
-                    }),
-                  "Закупка создана",
-                )
-              )
-                setModal(null);
-            }}
-          >
-            <Field label="Название">
-              <input
-                name="name"
-                placeholder="Например, Обувь на весну"
-                required
-                maxLength={80}
-              />
-            </Field>
-            <Field label="Поставщик">
-              <input
-                name="supplier"
-                placeholder="Необязательно"
-                maxLength={100}
-              />
-            </Field>
-            <Field label="Сбор заказов до">
-              <input
-                name="closesAt"
-                type="datetime-local"
-                required
-                min={localDateTime(Date.now() + 60000)}
-                defaultValue={localDateTime(Date.now() + 7 * 86400000)}
-              />
-            </Field>
-            {error ? (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            ) : null}
-            <Button busy={busy} className="full">
-              Открыть сбор заказов
-            </Button>
-          </form>
-        </Modal>
-      ) : null}
-      {modal === "product" ? (
-        <ProductForm
-          data={data}
+        <CampaignForm
+          key={editing || "new"}
+          campaign={data.campaigns.find((c) => c.id === editing)}
+          now={now}
           busy={busy}
           error={error}
           onClose={closeModal}
           onSubmit={async (d) => {
             if (
               await run(
-                () => request("/api/products", "POST", d),
-                "Товар добавлен",
+                () =>
+                  editing
+                    ? request(`/api/campaigns/${editing}`, "PATCH", d)
+                    : request("/api/campaigns", "POST", d),
+                editing ? "Закупка изменена" : "Закупка создана",
+              )
+            )
+              setModal(null);
+          }}
+        />
+      ) : null}
+      {modal === "product" ? (
+        <ProductForm
+          key={editing || "new"}
+          data={data}
+          now={now}
+          product={data.products.find((p) => p.id === editing)}
+          busy={busy}
+          error={error}
+          onClose={closeModal}
+          onSubmit={async (d) => {
+            if (
+              await run(
+                () =>
+                  editing
+                    ? request(`/api/products/${editing}`, "PATCH", d)
+                    : request("/api/products", "POST", d),
+                editing ? "Товар изменён" : "Товар добавлен",
               )
             )
               setModal(null);
@@ -1155,6 +1197,7 @@ export function Dashboard({
       {modal === "order" ? (
         <ManualOrder
           data={data}
+          now={now}
           busy={busy}
           error={error}
           onClose={closeModal}
@@ -1237,7 +1280,7 @@ export function Dashboard({
               (receipt) => setData((current) => current ? {
                 ...current,
                 orders: current.orders.map((order) => order.id === receipt.orderId
-                  ? { ...order, paid: Math.max(order.paid, receipt.paid) } : order),
+                  ? { ...order, paid: Math.max(order.paid, receipt.paid), payment_reported: 0 } : order),
               } : current),
             )
           }

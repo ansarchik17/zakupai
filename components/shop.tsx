@@ -201,6 +201,7 @@ export function Shop({
                   phone: f.get("phone"),
                   comment: f.get("comment"),
                   consent: f.get("consent") === "on",
+                  expectedTotal: total,
                   items: cart.map((i) => ({
                     productId: i.product.id,
                     size: i.size,

@@ -948,6 +948,19 @@ td small {
 .campaign-actions > .ghost {
   margin-left: auto;
 }
+.campaign-reopen {
+  margin-top: 12px;
+}
+.campaign-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.campaign-confirm small {
+  width: 100%;
+  color: var(--muted);
+}
 .standalone {
   padding: 0 0 20px;
 }
@@ -999,6 +1012,7 @@ td small {
 }
 .catalog-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-top: 19px;

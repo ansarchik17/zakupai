@@ -8,7 +8,9 @@ import {
   workspaceInput,
   settingsInput,
   campaignInput,
+  campaignEditInput,
   productInput,
+  productEditInput,
 } from "./domain.ts";
 import { clientNetwork, consumeLimit } from "./rate-limit.ts";
 import type {
@@ -144,6 +146,31 @@ export class Repository {
       );
     }
   }
+  async updateCampaign(owner: string, id: string, input: unknown) {
+    const w = await this.requireWorkspace(owner),
+      d = campaignEditInput.parse(input);
+    if (d.closesAt && Date.parse(d.closesAt) <= Date.now())
+      throw new AppError("Дата завершения должна быть в будущем");
+    const changed = await this.db
+      .prepare(
+        "UPDATE campaigns SET name=?,supplier=?,closes_at=COALESCE(?,closes_at) WHERE id=? AND workspace_id=? AND status!='completed'",
+      )
+      .bind(
+        d.name,
+        d.supplier,
+        d.closesAt ? new Date(d.closesAt).toISOString() : null,
+        id,
+        w.id,
+      )
+      .run();
+    if (changed.meta.changes) return;
+    const exists = await this.db
+      .prepare("SELECT id FROM campaigns WHERE id=? AND workspace_id=?")
+      .bind(id, w.id)
+      .first();
+    if (!exists) throw new AppError("Закупка не найдена", 404);
+    throw new AppError("Закупка уже завершена", 409);
+  }
   async createProduct(owner: string, input: unknown) {
     const w = await this.requireWorkspace(owner),
       d = productInput.parse(input);
@@ -173,6 +200,27 @@ export class Repository {
       )
       .run();
     return id;
+  }
+  /** Placed orders keep their own copy of the name and price. */
+  async updateProduct(owner: string, id: string, input: unknown) {
+    const w = await this.requireWorkspace(owner),
+      d = productEditInput.parse(input);
+    const changed = await this.db
+      .prepare(
+        "UPDATE products SET name=?,description=?,price=?,sizes=?,colors=?,image=? WHERE id=? AND workspace_id=?",
+      )
+      .bind(
+        d.name,
+        d.description,
+        d.price,
+        JSON.stringify([...new Set(d.sizes)]),
+        JSON.stringify([...new Set(d.colors)]),
+        d.image,
+        id,
+        w.id,
+      )
+      .run();
+    if (!changed.meta.changes) throw new AppError("Товар не найден", 404);
   }
   async toggleProduct(owner: string, id: string, active: boolean) {
     const w = await this.requireWorkspace(owner);
@@ -383,6 +431,11 @@ export class Repository {
     });
     if (total > 100000000)
       throw new AppError("Сумма заказа превышает допустимую");
+    if (d.expectedTotal !== undefined && d.expectedTotal !== total)
+      throw new AppError(
+        "Цена изменилась. Обновите страницу и проверьте сумму заказа.",
+        409,
+      );
     // After the replay check and validation, so retries and typos cost nothing.
     if (buyer) await this.limitOrders(d.campaignId, d.phone, buyer.ip);
     const id = uuid(),
@@ -561,6 +614,12 @@ export class Repository {
           time,
           id,
         ),
+      // The report is handled: the buyer can report the next payment.
+      this.db
+        .prepare(
+          "UPDATE orders SET payment_reported=0 WHERE id=? AND EXISTS (SELECT 1 FROM payments WHERE id=?)",
+        )
+        .bind(orderId, id),
     ]);
     if (!result[0].meta.changes) {
       const replay = await this.db
