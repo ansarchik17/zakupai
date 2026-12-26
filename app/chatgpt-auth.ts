@@ -20,6 +20,8 @@ const SIGN_OUT_PATH = "/signout-with-chatgpt";
 const CALLBACK_PATH = "/callback";
 
 export async function getChatGPTUser(): Promise<ChatGPTUser | null> {
+  // Outside ChatGPT Sites nobody strips these headers, so a visitor could forge them.
+  if (process.env.ZAKUPAI_TARGET === "node") return null;
   const requestHeaders = await headers();
   const localUser = localPreviewUser(
     import.meta.env.DEV,
