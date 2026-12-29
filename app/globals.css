@@ -2054,8 +2054,43 @@ td small {
   .mini-procurement {
     display: none;
   }
-  .orders-table {
-    min-width: 670px;
+  /* Every row becomes a card: the sum and payment need no sideways scroll. */
+  .orders-table,
+  .orders-table tbody {
+    display: block;
+  }
+  .orders-table thead,
+  .orders-table td:last-child {
+    display: none;
+  }
+  .orders-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 9px 12px;
+    align-items: center;
+    padding: 15px 16px;
+    border-bottom: 1px solid #eff2ee;
+    white-space: normal;
+  }
+  .orders-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .orders-table tbody td {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .orders-table td:nth-child(3),
+  .orders-table td:nth-child(4),
+  .orders-table td:nth-child(5) {
+    text-align: right;
+  }
+  .orders-table td:nth-child(3) {
+    grid-area: 1 / 2;
+  }
+  .orders-table td:nth-child(2) {
+    grid-area: 2 / 1 / span 2;
   }
   .table-footer {
     font-size: 8px;
