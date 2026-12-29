@@ -21,14 +21,14 @@ mkdirSync("work", { recursive: true });
 const directory = mkdtempSync(resolve("work/component-tests-"));
 const outfile = resolve(directory, "components.mjs");
 await build({
-  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {restoreCart, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
+  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {deadlineText} from "./components/primitives"; export {restoreCart, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
   outfile, bundle: true, packages: "external", platform: "node", format: "esm", jsx: "automatic",
   plugins: [{ name: "test-navigation", setup(build) {
     build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "test" }));
     build.onLoad({ filter: /.*/, namespace: "test" }, () => ({ contents: "export const useRouter=()=>({replace(){},refresh(){}});" }));
   } }],
 });
-const { OrderDetails, Dashboard, restoreCart, orderKey } = await import(pathToFileURL(outfile).href);
+const { deadlineText, OrderDetails, Dashboard, restoreCart, orderKey } = await import(pathToFileURL(outfile).href);
 const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); globalThis.fetch = originalFetch; history.replaceState({}, "", "/"); });
 after(() => { dom.window.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -332,4 +332,8 @@ test("заказ отменяется только после подтвержд
     await dialog.findByRole("button", { name: "Отметить выкуп" });
     assert.deepEqual(sent, ["cancelled", "new"]);
   } finally { f.sqlite.close(); }
+});
+
+test("срок сбора показывает время по Казахстану", () => {
+  assert.match(deadlineText("2027-01-05T04:30:00.000Z"), /^5 янв\.?.* 09:30$/);
 });

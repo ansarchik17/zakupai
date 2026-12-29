@@ -17,7 +17,7 @@ import {
   Logo,
   Modal,
   Photo,
-  dateText,
+  deadlineText,
   request,
 } from "./primitives";
 import { collecting, money } from "@/lib/domain";
@@ -104,7 +104,7 @@ export function Shop({
             }}
           />
           {open
-            ? `Собираем до ${dateText(campaign.closes_at)}`
+            ? `Собираем до ${deadlineText(campaign.closes_at)}`
             : "Приём заказов завершён"}
         </span>
       </div>

@@ -39,6 +39,7 @@ import {
   request,
   RequestError,
   dateText,
+  deadlineText,
 } from "./primitives";
 import {
   CampaignForm,
@@ -848,7 +849,7 @@ export function Dashboard({
                     <p>{c.supplier || "Поставщик не указан"}</p>
                     <div className="campaign-facts">
                       <span>
-                        Завершение сбора<strong>{dateText(c.closes_at)}</strong>
+                        Завершение сбора<strong>{deadlineText(c.closes_at)}</strong>
                       </span>
                       <span>
                         Заказов<strong>{orders.length}</strong>

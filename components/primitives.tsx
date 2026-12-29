@@ -194,3 +194,12 @@ export const dateText = (date: string) =>
     month: "short",
     timeZone: "Asia/Almaty",
   });
+/** Deadlines need the hour: collecting can stop in the morning of that day. */
+export const deadlineText = (date: string) =>
+  new Date(date).toLocaleString("ru-KZ", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Almaty",
+  });
