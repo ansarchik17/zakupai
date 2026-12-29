@@ -5,6 +5,7 @@ import { Button, Modal, Field, Empty, Photo, dateText } from "./primitives";
 import {
   collecting,
   formatOptions,
+  matchesSearch,
   money,
   nextStatuses,
   parseOptions,
@@ -706,7 +707,7 @@ export function Customers({
     grouped.set(o.phone, c);
   }
   const customers = [...grouped.values()].filter((c) =>
-    `${c.name} ${c.phone}`.toLowerCase().includes(query.toLowerCase()),
+    matchesSearch(query, c.phone, c.name),
   );
   return (
     <section className="panel">

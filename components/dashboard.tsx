@@ -50,7 +50,7 @@ import {
   PaymentBadge,
   initials,
 } from "./dashboard-forms";
-import { collecting, money, paymentStatus, procurement, statusLabels } from "@/lib/domain";
+import { collecting, matchesSearch, money, paymentStatus, procurement, statusLabels } from "@/lib/domain";
 import type { DashboardData, PaymentReceipt } from "@/lib/domain";
 import { LogoutButton } from "./auth-forms";
 import { OrderCustomerLink } from "./order-customer-link";
@@ -309,10 +309,11 @@ export function Dashboard({
   };
   const orders = scoped.filter(
     (o) =>
-      (!query ||
-        `${o.customer} ${o.phone} ${o.number} ${o.items.map((i) => i.name).join(" ")}`
-          .toLowerCase()
-          .includes(query.toLowerCase())) &&
+      matchesSearch(
+        query,
+        o.phone,
+        `${o.customer} ${o.number} ${o.items.map((i) => i.name).join(" ")}`,
+      ) &&
       (filter === "all" ||
         (filter === "ready" && o.status === "ready") ||
         (o.status !== "cancelled" &&
@@ -606,7 +607,7 @@ export function Dashboard({
                         aria-label="Поиск заказов"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Имя, товар или номер заказа"
+                        placeholder="Имя, телефон, товар или №"
                       />
                     </label>
                     <label className="campaign-filter">
