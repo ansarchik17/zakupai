@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { Repository } from "../lib/repository.ts";
+import { leaveDemo, seedDemo } from "../lib/demo.ts";
 import type { Database } from "../lib/repository.ts";
 import { checkoutInput, csv, formatOptions, parseOptions, procurement, productInput, settingsInput } from "../lib/domain.ts";
 import { validationMessage } from "../lib/validation-message.ts";
@@ -579,4 +580,37 @@ test("половинные размеры не разбиваются на дв�
   for (const [text, expected] of cases) assert.deepEqual(parseOptions(text), expected, text);
   for (const values of [["7,5"], ["38", "38,5"], ["S", "M"], ["Один"]])
     assert.deepEqual(parseOptions(formatOptions(values)), values);
+});
+
+test("выход из демо удаляет только пример и сохраняет своё", async () => {
+  const f = setup();
+  await f.repo.createWorkspace("demo", { name: "Пример", demo: true });
+  await seedDemo(f.db, "demo");
+  await f.repo.createWorkspace("other", { name: "Чужое демо", demo: true });
+  await seedDemo(f.db, "other");
+  const seeded = (await f.repo.dashboard("demo"))!,
+    sample = seeded.products[0];
+  const order = (campaignId: string, productId: string, size: string, color: string, phone: string) =>
+    f.repo.createOrder({
+      campaignId, customer: "Айгуль", phone, consent: true, idempotencyKey: crypto.randomUUID(),
+      items: [{ productId, size, color, quantity: 1 }],
+    });
+  // A real order placed on a sample product keeps that product and its campaign.
+  const kept = await order(sample.campaign_id, sample.id, sample.sizes[0], sample.colors[0], "77001234567");
+  const own = await f.repo.createCampaign("demo", { name: "Своя", closesAt: new Date(Date.now() + 864e5).toISOString() });
+  await f.repo.createProduct("demo", { campaignId: own, name: "Свой товар", price: 500, sizes: ["M"], colors: ["Белый"] });
+  await assert.rejects(() => leaveDemo(f.db, "demo", { name: " " }));
+  await leaveDemo(f.db, "demo", { name: "Моя группа" });
+  await leaveDemo(f.db, "demo", { name: "Повтор" });
+  const data = (await f.repo.dashboard("demo"))!;
+  assert.deepEqual([data.workspace.name, data.workspace.is_demo], ["Моя группа", 0]);
+  assert.deepEqual(data.orders.map((o) => o.id), [kept.id]);
+  assert.deepEqual(data.products.map((p) => p.name).sort(), [sample.name, "Свой товар"].sort());
+  assert.equal(data.campaigns.length, 2);
+  assert.equal((await f.repo.dashboard("other"))!.orders.length, 12);
+  await seedDemo(f.db, "demo");
+  assert.equal((await f.repo.dashboard("demo"))!.orders.length, 1);
+  await leaveDemo(f.db, "other", { name: "Чистое" });
+  const clean = (await f.repo.dashboard("other"))!;
+  assert.deepEqual([clean.orders, clean.products, clean.campaigns, clean.activity], [[], [], [], []]);
 });

@@ -37,6 +37,7 @@ const label = z.string().trim().min(1).max(80);
 export const workspaceInput = z
   .object({ name: label, demo: z.boolean().default(false) })
   .strict();
+export const workspaceNameInput = z.object({ name: label }).strict();
 export const settingsInput = z
   .object({
     name: label,

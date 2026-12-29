@@ -955,6 +955,10 @@ td small {
 .campaign-reopen {
   margin-top: 12px;
 }
+.demo-banner .demo-leave {
+  margin-left: auto;
+  flex-shrink: 0;
+}
 .campaign-confirm {
   display: flex;
   flex-wrap: wrap;

@@ -69,7 +69,7 @@ const subtitles: Record<string, string> = {
   customers: "Покупатели и история их заказов.",
   settings: "Условия вашей группы и способы получения.",
 };
-type FormKind = "campaign" | "product" | "order" | "help" | null;
+type FormKind = "campaign" | "product" | "order" | "help" | "start" | null;
 type CreatedOrder = { id: string; token: string; number: string };
 export function Dashboard({
   initial,
@@ -458,6 +458,16 @@ export function Dashboard({
                 Демо-пространство. Заказы и контакты вымышленные — используйте
                 тестовые данные.
               </span>
+              <Button
+                variant="secondary"
+                className="demo-leave"
+                onClick={() => {
+                  setError("");
+                  setModal("start");
+                }}
+              >
+                Начать свою закупку
+              </Button>
             </div>
           ) : null}
           <div className="page-heading">
@@ -1255,6 +1265,49 @@ export function Dashboard({
               setModal(null);
           }}
         />
+      ) : null}
+      {modal === "start" ? (
+        <Modal title="Начать свою закупку" onClose={closeModal}>
+          <form
+            className="modal-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const name = new FormData(e.currentTarget).get("name");
+              if (
+                await run(
+                  () => request("/api/workspace/start", "POST", { name }),
+                  "Кабинет готов к работе",
+                )
+              ) {
+                setModal(null);
+                setCampaign("");
+                changeView("campaigns");
+              }
+            }}
+          >
+            <p>
+              Заказы, товары и закупка из примера удалятся, вернуть их будет
+              нельзя. То, что вы добавили сами, останется. Пометка «Демо»
+              исчезнет и у покупателей.
+            </p>
+            <Field label="Название вашей группы или магазина">
+              <input
+                name="name"
+                placeholder="Например, Доступный шоппинг"
+                required
+                maxLength={80}
+              />
+            </Field>
+            {error ? (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            ) : null}
+            <Button busy={busy} className="full">
+              Удалить пример и начать
+            </Button>
+          </form>
+        </Modal>
       ) : null}
       {modal === "help" ? (
         <Modal title="Как провести первую закупку" onClose={closeModal}>
