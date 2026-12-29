@@ -10,6 +10,8 @@ export type CartItem = {
 };
 type SavedItem = {
   id: string;
+  /** Kept to name the product once it is no longer on sale. */
+  name?: string;
   size: string;
   color: string;
   quantity: number;
@@ -77,6 +79,30 @@ export function restoreCart(raw: string, products: Product[]): CartItem[] {
   });
 }
 
+/** Names of saved products that can no longer be ordered as they were chosen. */
+export function unavailable(raw: string, products: Product[]): string[] {
+  let saved: unknown;
+  try {
+    saved = JSON.parse(raw || "[]");
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(saved)) return [];
+  const lost = (saved as (SavedItem | null)[])
+    .slice(0, 20)
+    .filter(
+      (item) => item && !restoreCart(JSON.stringify([item]), products).length,
+    )
+    .map((item) => {
+      const name =
+        products.find((p) => p.id === item!.id)?.name || item!.name;
+      return typeof name === "string"
+        ? `${name} (${item!.size}, ${item!.color})`
+        : "Товар";
+    });
+  return [...new Set(lost)];
+}
+
 export function useCart(campaignId: string, products: Product[]) {
   const key = `zakupai-cart:${campaignId}`;
   const raw = useSyncExternalStore(
@@ -85,6 +111,7 @@ export function useCart(campaignId: string, products: Product[]) {
     () => "",
   );
   const cart = useMemo(() => restoreCart(raw, products), [raw, products]);
+  const lost = useMemo(() => unavailable(raw, products), [raw, products]);
   const setCart = (items: CartItem[]) =>
     write(
       key,
@@ -92,6 +119,7 @@ export function useCart(campaignId: string, products: Product[]) {
         ? JSON.stringify(
             items.map(({ product, size, color, quantity }) => ({
               id: product.id,
+              name: product.name,
               size,
               color,
               quantity,
@@ -99,7 +127,7 @@ export function useCart(campaignId: string, products: Product[]) {
           )
         : "",
     );
-  return [cart, setCart] as const;
+  return [cart, setCart, lost] as const;
 }
 
 /**

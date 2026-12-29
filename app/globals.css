@@ -1160,6 +1160,15 @@ td small {
   border-radius: 7px;
   margin: 16px 0;
 }
+.cart-lost {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cart-lost .button {
+  flex-shrink: 0;
+}
 .modal {
   border: 1px solid #e0e8dc;
   box-shadow: 0 24px 100px #173b2226;

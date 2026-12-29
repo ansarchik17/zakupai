@@ -21,14 +21,14 @@ mkdirSync("work", { recursive: true });
 const directory = mkdtempSync(resolve("work/component-tests-"));
 const outfile = resolve(directory, "components.mjs");
 await build({
-  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {deadlineText} from "./components/primitives"; export {restoreCart, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
+  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {deadlineText} from "./components/primitives"; export {restoreCart, unavailable, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
   outfile, bundle: true, packages: "external", platform: "node", format: "esm", jsx: "automatic",
   plugins: [{ name: "test-navigation", setup(build) {
     build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "test" }));
     build.onLoad({ filter: /.*/, namespace: "test" }, () => ({ contents: "export const useRouter=()=>({replace(){},refresh(){}});" }));
   } }],
 });
-const { deadlineText, OrderDetails, Dashboard, restoreCart, orderKey } = await import(pathToFileURL(outfile).href);
+const { deadlineText, OrderDetails, Dashboard, restoreCart, unavailable, orderKey } = await import(pathToFileURL(outfile).href);
 const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); globalThis.fetch = originalFetch; history.replaceState({}, "", "/"); });
 after(() => { dom.window.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -336,4 +336,14 @@ test("заказ отменяется только после подтвержд
 
 test("срок сбора показывает время по Казахстану", () => {
   assert.match(deadlineText("2027-01-05T04:30:00.000Z"), /^5 янв\.?.* 09:30$/);
+});
+
+test("пропавшие из продажи товары корзины называются покупателю", async () => {
+  const f = await fixture();
+  try {
+    const [product] = f.data.products, good = { id: product.id, name: product.name, size: "M", color: "Белый", quantity: 1 };
+    const raw = JSON.stringify([good, { ...good, id: "gone", name: "Скрытый" }, { ...good, size: "XXL" }, { id: "old", size: "M", color: "Белый", quantity: 1 }, null]);
+    assert.deepEqual(unavailable(raw, [product]), ["Скрытый (M, Белый)", "Тестовый товар (XXL, Белый)", "Товар"]);
+    assert.deepEqual([unavailable(JSON.stringify([good]), [product]), unavailable("", [product]), unavailable("{битый", [product])], [[], [], []]);
+  } finally { f.sqlite.close(); }
 });
