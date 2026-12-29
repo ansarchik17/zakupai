@@ -1412,7 +1412,7 @@ td small {
   text-align: center;
   color: #99aa8d;
 }
-.empty svg {
+.empty > svg {
   margin: 0 auto 17px;
 }
 .empty h3 {
@@ -2490,6 +2490,7 @@ td small {
   margin-bottom: 24px;
 }
 .admin-mail-note {
+  display: flex;
   margin-bottom: 24px;
   gap: 12px;
   align-items: flex-start;
@@ -2544,7 +2545,7 @@ td small {
   padding: 55px 20px;
 }
 .admin-content .empty p {
-  margin: 12px 0 22px;
+  margin: 12px auto 22px;
   color: var(--muted);
 }
 .admin-footnote {
