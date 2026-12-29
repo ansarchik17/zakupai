@@ -492,3 +492,22 @@ test("чужие неверные пароли не закрывают вход 
   await assert.rejects(guess("192.0.2.1"), { status: 429 });
   f.sqlite.close();
 });
+
+test("пароль администратора из настроек сервера исправляется только до первого входа", async () => {
+  const { db } = testDatabase(),
+    auth = new AuthRepository(db, "a".repeat(64)),
+    email = "owner@example.test";
+  await auth.bootstrap({ email, password: "MistypedPassword" });
+  await assert.rejects(auth.login({ email, password }, "test"), /Неверный/);
+  await auth.bootstrap({ email, password: ` ${password}\n` });
+  assert.equal(
+    (await auth.login({ email, password }, "test")).user.role,
+    "admin",
+  );
+  await auth.bootstrap({ email, password: "AnotherPassword" });
+  await auth.login({ email, password }, "test");
+  await assert.rejects(
+    auth.login({ email, password: "AnotherPassword" }, "test"),
+    /Неверный/,
+  );
+});

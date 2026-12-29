@@ -54,7 +54,7 @@ npm run local
 Та же версия кода работает на Vercel как обычное приложение Next.js. База — Turso (libSQL, совместима с D1 и использует те же миграции), почта — прямой SMTP из Node. Замены модулей `cloudflare:*` лежат в `platform/node/` и подключаются в `next.config.ts` только на Vercel или при `ZAKUPAI_TARGET=node`; сборка для Sites не меняется.
 
 1. Импортируйте репозиторий в Vercel и подключите к проекту базу Turso (Storage → Turso). Она задаёт `TURSO_DATABASE_URL` и `TURSO_AUTH_TOKEN`.
-2. В Environment Variables задайте `ZAKUPAI_ADMIN_EMAIL` и `ZAKUPAI_ADMIN_PASSWORD` (10–128 символов). Аккаунт создаётся при первом входе, после этого `ZAKUPAI_ADMIN_PASSWORD` можно удалить. Вместо пароля можно задать готовый `ZAKUPAI_ADMIN_PASSWORD_HASH`.
+2. В Environment Variables задайте `ZAKUPAI_ADMIN_EMAIL` и `ZAKUPAI_ADMIN_PASSWORD` (10–128 символов). Аккаунт создаётся при первом входе, после этого `ZAKUPAI_ADMIN_PASSWORD` можно удалить. Пока администратор ни разу не вошёл, опечатку в пароле можно исправить: измените переменную и запустите деплой заново. Вместо пароля можно задать готовый `ZAKUPAI_ADMIN_PASSWORD_HASH`.
 3. Для приглашений через Gmail достаточно `SMTP_USERNAME` (адрес) и `SMTP_PASSWORD` (пароль приложения Google). Отправителем станет тот же адрес, а `EMAIL_CODE_SECRET` по умолчанию вычисляется из токена базы. Остальные ключи `SMTP_*` нужны только для другой почты. Без почты вход и закупки работают, приглашения — нет.
 4. Запустите деплой. Сборка `npm run build:vercel` сама применяет миграции к подключённой базе.
 
