@@ -895,7 +895,6 @@ td small {
 }
 .app-footer > span {
   font-weight: 650;
-  letter-spacing: -0.5px;
   color: #94a28f;
 }
 .mobile-menu,
@@ -1547,7 +1546,7 @@ td small {
   padding-bottom: 25px;
   border-bottom: 1px solid var(--line);
 }
-.shop-header > span {
+.shop-header > span:not(.brand) {
   font-size: 11px;
   color: var(--muted);
 }
@@ -2185,7 +2184,7 @@ td small {
   .shop-shell {
     padding: 20px 16px 100px;
   }
-  .shop-header > span {
+  .shop-header > span:not(.brand) {
     font-size: 9px;
     max-width: 100px;
     text-align: right;
