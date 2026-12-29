@@ -511,3 +511,30 @@ test("пароль администратора из настроек серве
     /Неверный/,
   );
 });
+
+test("смена пароля требует текущий, завершает другие сеансы и не откатывается настройками сервера", async () => {
+  const { db, sqlite } = testDatabase(),
+    auth = new AuthRepository(db, "a".repeat(64)),
+    email = "owner@example.test",
+    next = "NewPassword+456";
+  await auth.bootstrap({ email, password });
+  const here = await auth.login({ email, password }, "test"),
+    other = await auth.login({ email, password }, "test"),
+    change = (currentPassword: string, value: string) =>
+      auth.changePassword(here.user.id, here.token, { currentPassword, password: value });
+  await assert.rejects(change("wrong", next), /Текущий пароль/);
+  await assert.rejects(change(password, "short"));
+  await assert.rejects(change(password, password), /совпадает/);
+  assert.ok(await auth.session(other.token));
+  await change(password, next);
+  assert.ok(await auth.session(here.token));
+  assert.equal(await auth.session(other.token), null);
+  // A redeploy with the old or a new server setting must not undo the change.
+  await auth.bootstrap({ email, password });
+  await auth.bootstrap({ email, password: "FromSettings+789" });
+  await auth.bootstrap({ email, hash });
+  assert.ok(await auth.login({ email, password: next }, "test"));
+  for (const old of [password, "FromSettings+789"])
+    await assert.rejects(auth.login({ email, password: old }, "test"), { status: 401 });
+  sqlite.close();
+});

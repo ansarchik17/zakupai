@@ -237,6 +237,53 @@ export class AuthRepository {
         .run();
   }
 
+  /** Keeps the current session and ends all the others. */
+  async changePassword(
+    userId: string,
+    session: string | undefined,
+    input: unknown,
+  ) {
+    const data = z
+      .object({
+        currentPassword: z.string().min(1).max(128),
+        password: passwordInput,
+      })
+      .strict()
+      .parse(input);
+    await this.limit(`password-change:${userId}`, 10);
+    const user = await this.db
+      .prepare("SELECT * FROM users WHERE id=? AND status='active'")
+      .bind(userId)
+      .first<StoredUser>();
+    if (
+      !user ||
+      !(await verifyPassword(data.currentPassword, user.password_hash))
+    )
+      throw new AppError("Текущий пароль введён неверно");
+    if (data.password === data.currentPassword)
+      throw new AppError("Новый пароль совпадает с текущим");
+    const hash = await hashPassword(data.password),
+      time = now();
+    // A concurrent reset or change wins: the old hash must still be in place.
+    const result = await this.db.batch([
+      this.db
+        .prepare("UPDATE users SET password_hash=? WHERE id=? AND password_hash=?")
+        .bind(hash, userId, user.password_hash),
+      this.db
+        .prepare(
+          "DELETE FROM sessions WHERE user_id=? AND token_hash!=? AND EXISTS(SELECT 1 FROM users WHERE id=? AND password_hash=?)",
+        )
+        .bind(userId, await tokenHash(session || ""), userId, hash),
+      this.db
+        .prepare(
+          "UPDATE invitations SET revoked_at=? WHERE kind='reset' AND email=? AND accepted_at IS NULL AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM users WHERE id=? AND password_hash=?)",
+        )
+        .bind(time, user.email, userId, hash),
+    ]);
+    if (!result[0].meta.changes)
+      throw new AppError("Пароль уже изменён. Войдите заново.", 409);
+  }
+
   async overview(admin: string) {
     await this.requireAdmin(admin);
     const { results: users } = await this.db

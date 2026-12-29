@@ -355,3 +355,83 @@ export function AcceptInvitation({
     </main>
   );
 }
+
+/** Used in the organizer's settings and in the administrator's window. */
+export function PasswordForm({ className }: { className: string }) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [saved, setSaved] = useState(false);
+  return (
+    <form
+      className={className}
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        const form = event.currentTarget,
+          data = new FormData(form);
+        setSaved(false);
+        if (data.get("password") !== data.get("confirmation")) {
+          setError("Новые пароли не совпадают");
+          return;
+        }
+        setBusy(true);
+        setError("");
+        try {
+          await request("/api/auth/password", "POST", {
+            currentPassword: data.get("currentPassword"),
+            password: data.get("password"),
+          });
+          form.reset();
+          setSaved(true);
+        } catch (e) {
+          setError(
+            e instanceof Error ? e.message : "Не удалось сменить пароль",
+          );
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Field label="Текущий пароль">
+        <input
+          name="currentPassword"
+          type="password"
+          autoComplete="current-password"
+          maxLength={128}
+          required
+        />
+      </Field>
+      <Field label="Новый пароль" hint="Минимум 10 символов.">
+        <input
+          name="password"
+          type="password"
+          autoComplete="new-password"
+          minLength={10}
+          maxLength={128}
+          required
+        />
+      </Field>
+      <Field label="Повторите новый пароль">
+        <input
+          name="confirmation"
+          type="password"
+          autoComplete="new-password"
+          minLength={10}
+          maxLength={128}
+          required
+        />
+      </Field>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {saved ? (
+        <p className="green-text" role="status">
+          Пароль изменён. На других устройствах нужно войти заново.
+        </p>
+      ) : null}
+      <Button busy={busy}>Сменить пароль</Button>
+    </form>
+  );
+}

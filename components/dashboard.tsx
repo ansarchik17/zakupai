@@ -52,7 +52,7 @@ import {
 } from "./dashboard-forms";
 import { collecting, matchesSearch, money, paymentStatus, procurement, statusLabels } from "@/lib/domain";
 import type { DashboardData, PaymentReceipt } from "@/lib/domain";
-import { LogoutButton } from "./auth-forms";
+import { LogoutButton, PasswordForm } from "./auth-forms";
 import { OrderCustomerLink } from "./order-customer-link";
 
 const views = [
@@ -1143,6 +1143,7 @@ export function Dashboard({
             />
           ) : null}
           {view === "settings" ? (
+            <>
             <section className="panel settings-panel">
               <div className="panel-top">
                 <h2>Ваше рабочее пространство</h2>
@@ -1197,6 +1198,13 @@ export function Dashboard({
                 <Button busy={busy}>Сохранить настройки</Button>
               </form>
             </section>
+              <section className="panel settings-panel">
+                <div className="panel-top">
+                  <h2>Пароль для входа</h2>
+                </div>
+                <PasswordForm className="settings-form" />
+              </section>
+            </>
           ) : null}
         </main>
         <footer className="app-footer">
