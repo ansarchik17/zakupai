@@ -893,6 +893,13 @@ td small {
   font-size: 9px;
   color: #a4ada3;
 }
+.shop-product-info,
+.catalog-info,
+.campaign-card > h2,
+.shop-intro,
+.status-card {
+  overflow-wrap: anywhere;
+}
 .app-footer > span {
   font-weight: 650;
   color: #94a28f;
@@ -1263,6 +1270,8 @@ td small {
 .link-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .details-customer > div {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .details-customer h3 {
   font-size: 14px;
@@ -1292,6 +1301,12 @@ td small {
 }
 .detail-item > div {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.detail-item > strong,
+.cart-item > strong {
+  flex-shrink: 0;
 }
 .detail-item strong {
   font-weight: 500;
@@ -1671,6 +1686,8 @@ td small {
 }
 .variant-preview > div {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .variant-preview h3 {
   font-size: 19px;
@@ -1739,6 +1756,8 @@ td small {
 }
 .cart-item > div {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 12px;
 }
 .cart-item small {
