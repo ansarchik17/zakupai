@@ -955,6 +955,10 @@ td small {
 .campaign-reopen {
   margin-top: 12px;
 }
+.demo-banner .demo-leave {
+  margin-left: auto;
+  flex-shrink: 0;
+}
 .campaign-confirm {
   display: flex;
   flex-wrap: wrap;
@@ -1155,6 +1159,15 @@ td small {
   padding: 12px;
   border-radius: 7px;
   margin: 16px 0;
+}
+.cart-lost {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cart-lost .button {
+  flex-shrink: 0;
 }
 .modal {
   border: 1px solid #e0e8dc;

@@ -4,10 +4,13 @@ import { ArrowRight, Check, ChevronRight, Search } from "lucide-react";
 import { Button, Modal, Field, Empty, Photo, dateText } from "./primitives";
 import {
   collecting,
+  formatOptions,
   money,
   nextStatuses,
+  parseOptions,
   paymentLabels,
   paymentStatus,
+  previousStatus,
   statusLabels,
 } from "@/lib/domain";
 import type { Campaign, DashboardData, Order, Product } from "@/lib/domain";
@@ -45,11 +48,35 @@ type FormProps = {
   onClose: () => void;
   onSubmit: (d: unknown) => void;
 };
-const list = (value: FormDataEntryValue | null) =>
-  String(value)
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+/** Shows how the list was understood before it is saved. */
+function OptionsField({
+  label,
+  name,
+  values,
+  placeholder,
+}: {
+  label: string;
+  name: string;
+  values: string[];
+  placeholder: string;
+}) {
+  const [text, setText] = useState(() => formatOptions(values)),
+    options = parseOptions(text);
+  return (
+    <Field
+      label={label}
+      hint={options.length ? `Получится: ${options.join(" · ")}` : undefined}
+    >
+      <input
+        name={name}
+        required
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={placeholder}
+      />
+    </Field>
+  );
+}
 export function CampaignForm({
   campaign,
   now,
@@ -144,8 +171,8 @@ export function ProductForm({
             name: f.get("name"),
             description: f.get("description"),
             price: Number(f.get("price")),
-            sizes: list(f.get("sizes")),
-            colors: list(f.get("colors")),
+            sizes: parseOptions(String(f.get("sizes"))),
+            colors: parseOptions(String(f.get("colors"))),
             image: f.get("image"),
           });
         }}
@@ -198,12 +225,18 @@ export function ProductForm({
           />
         </Field>
         <div className="form-columns">
-          <Field label="Размеры через запятую">
-            <input name="sizes" required defaultValue={product?.sizes.join(", ")} placeholder="36, 37, 38, 39" />
-          </Field>
-          <Field label="Цвета через запятую">
-            <input name="colors" required defaultValue={product?.colors.join(", ")} placeholder="Белый, Чёрный" />
-          </Field>
+          <OptionsField
+            label="Размеры через запятую"
+            name="sizes"
+            values={product?.sizes || []}
+            placeholder="38, 38,5, 39"
+          />
+          <OptionsField
+            label="Цвета через запятую"
+            name="colors"
+            values={product?.colors || []}
+            placeholder="Белый, Чёрный"
+          />
         </div>
         <Field
           label="Ссылка на фотографию"
@@ -369,22 +402,26 @@ export function ManualOrder({
 export function OrderDetails({
   order,
   campaignName,
+  campaignCompleted = false,
   onClose,
   busy,
   error,
   onPay,
   onReverse,
   onStatus,
+  onDismissReport,
   customerPath,
 }: {
   order: Order;
   campaignName: string;
+  campaignCompleted?: boolean;
   onClose: () => void;
   busy: boolean;
   error: string;
   onPay: (d: unknown) => Promise<boolean>;
   onReverse: (paymentId: string) => Promise<boolean>;
   onStatus: (s: string) => Promise<boolean>;
+  onDismissReport?: () => Promise<boolean>;
   customerPath?: string;
 }) {
   const remaining = order.total - order.paid;
@@ -395,6 +432,8 @@ export function OrderDetails({
   const submitting = useRef(false);
   const [paying, setPaying] = useState(false);
   const [reversing, setReversing] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const previous = campaignCompleted ? undefined : previousStatus[order.status];
   return (
     <Modal title={`Заказ №${order.number}`} onClose={onClose}>
       <div className="order-details">
@@ -497,7 +536,20 @@ export function OrderDetails({
         {order.payment_reported && order.paid < order.total ? (
           <div className="info-banner">
             Клиент сообщил об оплате. Проверьте поступление перед
-            подтверждением.
+            подтверждением. Если денег нет, снимите отметку: клиент сможет
+            сообщить об оплате ещё раз.
+            {onDismissReport ? (
+              <div>
+                <button
+                  type="button"
+                  className="text-link"
+                  disabled={busy}
+                  onClick={() => onDismissReport()}
+                >
+                  Деньги не пришли, снять отметку
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : null}
         {order.paid < order.total && order.status !== "cancelled" ? (
@@ -567,11 +619,12 @@ export function OrderDetails({
                 </Button>
               ))}
             {nextStatuses[order.status]?.includes("cancelled") &&
-            order.paid === 0 ? (
+            order.paid === 0 &&
+            !cancelling ? (
               <Button
                 variant="danger"
                 busy={busy}
-                onClick={() => onStatus("cancelled")}
+                onClick={() => setCancelling(true)}
               >
                 Отменить заказ
               </Button>
@@ -583,6 +636,42 @@ export function OrderDetails({
               </small>
             ) : null}
           </div>
+          {cancelling &&
+          nextStatuses[order.status]?.includes("cancelled") &&
+          order.paid === 0 ? (
+            <div className="payment-confirm" role="group" aria-label="Подтверждение отмены">
+              <small>
+                Отменить заказ №{order.number}? Покупатель увидит отмену на
+                своей странице.
+              </small>
+              <Button
+                variant="danger"
+                busy={busy}
+                onClick={async () => {
+                  if (await onStatus("cancelled")) setCancelling(false);
+                }}
+              >
+                Да, отменить заказ
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setCancelling(false)}
+              >
+                Не отменять
+              </Button>
+            </div>
+          ) : null}
+          {previous ? (
+            <button
+              type="button"
+              className="text-link"
+              disabled={busy}
+              onClick={() => onStatus(previous)}
+            >
+              Нажали по ошибке? Вернуть «{statusLabels[previous]}»
+            </button>
+          ) : null}
         </div>
         {error ? (
           <p className="error" role="alert">

@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { Repository } from "../lib/repository.ts";
+import { leaveDemo, seedDemo } from "../lib/demo.ts";
 import type { Database } from "../lib/repository.ts";
-import { checkoutInput, csv, procurement, productInput, settingsInput } from "../lib/domain.ts";
+import { checkoutInput, csv, formatOptions, ordersTable, parseOptions, procurement, productInput, settingsInput } from "../lib/domain.ts";
 import { validationMessage } from "../lib/validation-message.ts";
 
 function setup() {
@@ -561,4 +562,106 @@ test("ошибки проверки написаны без технически
   assert.equal(texts[1], "Укажите телефон в формате +7 700 123 45 67");
   for (const text of texts) assert.doesNotMatch(text.replace(/Email|Kaspi/g, ""), /[a-z]/i, text);
   f.sqlite.close();
+});
+
+test("половинные размеры не разбиваются на два", () => {
+  const cases: [string, string[]][] = [
+    ["38, 38,5, 39", ["38", "38,5", "39"]],
+    ["38,38,5,39", ["38", "38,5", "39"]],
+    ["7, 7,5, 8", ["7", "7,5", "8"]],
+    ["7,5; 8", ["7,5", "8"]],
+    ["4,5,6", ["4", "5", "6"]],
+    ["35,36,37", ["35", "36", "37"]],
+    ["48,50,52", ["48", "50", "52"]],
+    ["S,M, L,,S", ["S", "M", "L"]],
+    ["Белый, Чёрный", ["Белый", "Чёрный"]],
+    [" , ", []],
+  ];
+  for (const [text, expected] of cases) assert.deepEqual(parseOptions(text), expected, text);
+  for (const values of [["7,5"], ["38", "38,5"], ["S", "M"], ["Один"]])
+    assert.deepEqual(parseOptions(formatOptions(values)), values);
+});
+
+test("выход из демо удаляет только пример и сохраняет своё", async () => {
+  const f = setup();
+  await f.repo.createWorkspace("demo", { name: "Пример", demo: true });
+  await seedDemo(f.db, "demo");
+  await f.repo.createWorkspace("other", { name: "Чужое демо", demo: true });
+  await seedDemo(f.db, "other");
+  const seeded = (await f.repo.dashboard("demo"))!,
+    sample = seeded.products[0];
+  const order = (campaignId: string, productId: string, size: string, color: string, phone: string) =>
+    f.repo.createOrder({
+      campaignId, customer: "Айгуль", phone, consent: true, idempotencyKey: crypto.randomUUID(),
+      items: [{ productId, size, color, quantity: 1 }],
+    });
+  // A real order placed on a sample product keeps that product and its campaign.
+  const kept = await order(sample.campaign_id, sample.id, sample.sizes[0], sample.colors[0], "77001234567");
+  const own = await f.repo.createCampaign("demo", { name: "Своя", closesAt: new Date(Date.now() + 864e5).toISOString() });
+  await f.repo.createProduct("demo", { campaignId: own, name: "Свой товар", price: 500, sizes: ["M"], colors: ["Белый"] });
+  await assert.rejects(() => leaveDemo(f.db, "demo", { name: " " }));
+  await leaveDemo(f.db, "demo", { name: "Моя группа" });
+  await leaveDemo(f.db, "demo", { name: "Повтор" });
+  const data = (await f.repo.dashboard("demo"))!;
+  assert.deepEqual([data.workspace.name, data.workspace.is_demo], ["Моя группа", 0]);
+  assert.deepEqual(data.orders.map((o) => o.id), [kept.id]);
+  assert.deepEqual(data.products.map((p) => p.name).sort(), [sample.name, "Свой товар"].sort());
+  assert.equal(data.campaigns.length, 2);
+  assert.equal((await f.repo.dashboard("other"))!.orders.length, 12);
+  await seedDemo(f.db, "demo");
+  assert.equal((await f.repo.dashboard("demo"))!.orders.length, 1);
+  await leaveDemo(f.db, "other", { name: "Чистое" });
+  const clean = (await f.repo.dashboard("other"))!;
+  assert.deepEqual([clean.orders, clean.products, clean.campaigns, clean.activity], [[], [], [], []]);
+});
+
+test("состояние заказа возвращается на шаг назад, пока закупка не завершена", async () => {
+  const f = await fixture(),
+    order = await f.repo.createOrder(f.input()),
+    go = (expectedStatus: string, status: string, owner = "owner-a") =>
+      f.repo.setOrderStatus(owner, order.id, { expectedStatus, status }),
+    status = async () => (await f.repo.publicOrder(order.token)).order.status;
+  await go("new", "cancelled");
+  await go("cancelled", "new");
+  await go("new", "purchased");
+  await go("purchased", "received");
+  await go("received", "purchased");
+  await assert.rejects(go("purchased", "ready"), /недоступно/);
+  await go("purchased", "new");
+  assert.equal(await status(), "new");
+  assert.equal(procurement((await f.repo.dashboard("owner-a"))!.orders).length, 1);
+  await go("new", "cancelled");
+  await f.repo.setCampaign("owner-a", f.campaignId, "completed");
+  await assert.rejects(go("cancelled", "new"), /Закупка завершена/);
+  assert.equal(await status(), "cancelled");
+});
+
+test("ложное сообщение об оплате снимает только владелец, покупатель может сообщить снова", async () => {
+  const f = await fixture(),
+    order = await f.repo.createOrder(f.input()),
+    reported = async () => (await f.repo.publicOrder(order.token)).order.payment_reported,
+    events = () => f.sqlite.prepare("SELECT COUNT(*) n FROM activity WHERE action LIKE '%не поступили'").get()!.n;
+  await f.repo.createWorkspace("owner-b", { name: "Чужая" });
+  await f.repo.reportPayment(order.token);
+  await assert.rejects(f.repo.dismissPaymentReport("owner-b", order.id), /не найден/);
+  assert.equal(await reported(), 1);
+  await f.repo.dismissPaymentReport("owner-a", order.id);
+  await f.repo.dismissPaymentReport("owner-a", order.id);
+  assert.deepEqual([await reported(), events()], [0, 1]);
+  await f.repo.reportPayment(order.token);
+  assert.equal(await reported(), 1);
+});
+
+test("выгрузка заказов содержит товары, размеры, цвета и понятные подписи", async () => {
+  const f = await fixture(),
+    input = f.input();
+  await f.repo.createOrder({ ...input, comment: "=1+1", items: [...input.items, { ...input.items[0], size: "39", color: "Чёрный", quantity: 1 }] });
+  f.sqlite.prepare("UPDATE orders SET created_at='2026-12-29T20:05:00.000Z'").run();
+  const data = (await f.repo.dashboard("owner-a"))!,
+    [head, row] = ordersTable(data.orders, data.campaigns),
+    cell = (name: string) => row[head.indexOf(name)];
+  assert.equal(row.length, head.length);
+  assert.deepEqual(String(cell("Состав")).split("; ").sort(), ["Кроссовки, 38, Белый × 2", "Кроссовки, 39, Чёрный × 1"]);
+  assert.deepEqual([cell("Количество, шт."), cell("Источник"), cell("Дата")], [3, "По ссылке", "30.12.2026 01:05"]);
+  assert.match(csv([row]), /"'=1\+1"/);
 });

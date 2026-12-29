@@ -1,10 +1,8 @@
 import { api, owner, repository } from "@/lib/server";
 import {
   csv,
+  ordersTable,
   procurement,
-  paymentLabels,
-  paymentStatus,
-  statusLabels,
 } from "@/lib/domain";
 export const GET = api(async (request) => {
   const data = await repository().dashboard(await owner());
@@ -33,34 +31,10 @@ export const GET = api(async (request) => {
             r.paidQuantity,
           ]),
         ]
-      : [
-          [
-            "Заказ",
-            "Клиент",
-            "Телефон",
-            "Закупка",
-            "Сумма, ₸",
-            "Оплачено, ₸",
-            "Оплата",
-            "Выполнение",
-            "Источник",
-            "Дата",
-          ],
-          ...data.orders
-            .filter((o) => !campaign || o.campaign_id === campaign)
-            .map((o) => [
-              o.number,
-              o.customer,
-              o.phone,
-              data.campaigns.find((c) => c.id === o.campaign_id)?.name || "",
-              o.total,
-              o.paid,
-              paymentLabels[paymentStatus(o.paid, o.total)],
-              statusLabels[o.status],
-              o.source,
-              o.created_at,
-            ]),
-        ];
+      : ordersTable(
+          data.orders.filter((o) => !campaign || o.campaign_id === campaign),
+          data.campaigns,
+        );
   return new Response(csv(rows), {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

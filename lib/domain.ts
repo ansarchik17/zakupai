@@ -7,10 +7,37 @@ export class AppError extends Error {
     this.status = status;
   }
 }
+/**
+ * Splits "38, 38,5, 39" without breaking the half size apart. A comma without a
+ * space counts as a decimal one before a single 5, when the size has two digits
+ * or the other values are separated by a comma with a space. Semicolons always
+ * separate, so any list can be written unambiguously.
+ */
+export function parseOptions(text: string) {
+  const spaced = /,\s/.test(text),
+    separator = /[;\n]/.test(text)
+      ? /[;\n]/
+      : spaced
+        ? /(?<!\d),|,(?!5(?!\d))/
+        : /(?<!\d\d),|,(?!5(?!\d))/;
+  return [
+    ...new Set(
+      text
+        .split(separator)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+/** The reverse of parseOptions, for editing. */
+export const formatOptions = (values: string[]) =>
+  values.join(values.some((v) => v.includes(",")) ? "; " : ", ") +
+  (values.length === 1 && values[0].includes(",") ? ";" : "");
 const label = z.string().trim().min(1).max(80);
 export const workspaceInput = z
   .object({ name: label, demo: z.boolean().default(false) })
   .strict();
+export const workspaceNameInput = z.object({ name: label }).strict();
 export const settingsInput = z
   .object({
     name: label,
@@ -139,6 +166,14 @@ export const nextStatuses: Record<string, string[]> = {
   delivered: [],
   cancelled: [],
 };
+/** One step back, to correct a mistaken click. */
+export const previousStatus: Record<string, string> = {
+  purchased: "new",
+  received: "purchased",
+  ready: "received",
+  delivered: "ready",
+  cancelled: "new",
+};
 export const money = (amount: number) =>
   new Intl.NumberFormat("ru-KZ", { maximumFractionDigits: 0 }).format(amount) +
   " ₸";
@@ -166,6 +201,61 @@ export function csv(rows: (string | number)[][]) {
       )
       .join("\r\n")
   );
+}
+export const sourceLabels: Record<string, string> = {
+  web: "По ссылке",
+  manual: "Добавлен организатором",
+};
+/** The order export: readable in a spreadsheet, one order per row. */
+export function ordersTable(
+  orders: Order[],
+  campaigns: Pick<Campaign, "id" | "name">[],
+): (string | number)[][] {
+  return [
+    [
+      "Заказ",
+      "Клиент",
+      "Телефон",
+      "Закупка",
+      "Состав",
+      "Количество, шт.",
+      "Сумма, ₸",
+      "Оплачено, ₸",
+      "Оплата",
+      "Выполнение",
+      "Комментарий",
+      "Источник",
+      "Дата",
+    ],
+    ...orders.map((o) => [
+      o.number,
+      o.customer,
+      o.phone,
+      campaigns.find((c) => c.id === o.campaign_id)?.name || "",
+      o.items
+        .map((i) => `${i.name}, ${i.size}, ${i.color} × ${i.quantity}`)
+        .join("; "),
+      o.items.reduce((sum, i) => sum + i.quantity, 0),
+      o.total,
+      o.paid,
+      o.status === "cancelled"
+        ? "Отменён"
+        : paymentLabels[paymentStatus(o.paid, o.total)],
+      statusLabels[o.status],
+      o.comment,
+      sourceLabels[o.source] || o.source,
+      new Date(o.created_at)
+        .toLocaleString("ru-RU", {
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          timeZone: "Asia/Almaty",
+        })
+        .replace(",", ""),
+    ]),
+  ];
 }
 export type Workspace = {
   id: string;

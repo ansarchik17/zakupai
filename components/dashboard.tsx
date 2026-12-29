@@ -39,6 +39,7 @@ import {
   request,
   RequestError,
   dateText,
+  deadlineText,
 } from "./primitives";
 import {
   CampaignForm,
@@ -69,7 +70,7 @@ const subtitles: Record<string, string> = {
   customers: "Покупатели и история их заказов.",
   settings: "Условия вашей группы и способы получения.",
 };
-type FormKind = "campaign" | "product" | "order" | "help" | null;
+type FormKind = "campaign" | "product" | "order" | "help" | "start" | null;
 type CreatedOrder = { id: string; token: string; number: string };
 export function Dashboard({
   initial,
@@ -314,9 +315,18 @@ export function Dashboard({
           .includes(query.toLowerCase())) &&
       (filter === "all" ||
         (filter === "ready" && o.status === "ready") ||
-        (filter === paymentStatus(o.paid, o.total) &&
-          o.status !== "cancelled")),
+        (o.status !== "cancelled" &&
+          // A partly paid order also waits for money, as in the summary.
+          (filter === "unpaid"
+            ? o.paid < o.total
+            : filter === paymentStatus(o.paid, o.total)))),
   );
+  // The summary counts all campaigns, so its links show all of them too.
+  const showAll = (value: string) => {
+    setFilter(value);
+    setQuery("");
+    setCampaign("");
+  };
   const selected = data.orders.find((o) => o.id === selectedId),
     rows = procurement(data.orders, campaign || undefined),
     openCampaign = data.campaigns.find((c) => collecting(c, now));
@@ -458,6 +468,16 @@ export function Dashboard({
                 Демо-пространство. Заказы и контакты вымышленные — используйте
                 тестовые данные.
               </span>
+              <Button
+                variant="secondary"
+                className="demo-leave"
+                onClick={() => {
+                  setError("");
+                  setModal("start");
+                }}
+              >
+                Начать свою закупку
+              </Button>
             </div>
           ) : null}
           <div className="page-heading">
@@ -715,7 +735,7 @@ export function Dashboard({
                     </span>
                     <h2>Что дальше?</h2>
                     <p>Несколько действий, чтобы закупка двигалась.</p>
-                    <button onClick={() => setFilter("unpaid")}>
+                    <button onClick={() => showAll("unpaid")}>
                       <span className="todo-icon amber">
                         <Clock3 size={16} />
                       </span>
@@ -725,7 +745,7 @@ export function Dashboard({
                       </span>
                       <ChevronRight size={16} />
                     </button>
-                    <button onClick={() => setFilter("ready")}>
+                    <button onClick={() => showAll("ready")}>
                       <span className="todo-icon green">
                         <Package size={16} />
                       </span>
@@ -838,7 +858,7 @@ export function Dashboard({
                     <p>{c.supplier || "Поставщик не указан"}</p>
                     <div className="campaign-facts">
                       <span>
-                        Завершение сбора<strong>{dateText(c.closes_at)}</strong>
+                        Завершение сбора<strong>{deadlineText(c.closes_at)}</strong>
                       </span>
                       <span>
                         Заказов<strong>{orders.length}</strong>
@@ -1256,6 +1276,49 @@ export function Dashboard({
           }}
         />
       ) : null}
+      {modal === "start" ? (
+        <Modal title="Начать свою закупку" onClose={closeModal}>
+          <form
+            className="modal-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const name = new FormData(e.currentTarget).get("name");
+              if (
+                await run(
+                  () => request("/api/workspace/start", "POST", { name }),
+                  "Кабинет готов к работе",
+                )
+              ) {
+                setModal(null);
+                setCampaign("");
+                changeView("campaigns");
+              }
+            }}
+          >
+            <p>
+              Заказы, товары и закупка из примера удалятся, вернуть их будет
+              нельзя. То, что вы добавили сами, останется. Пометка «Демо»
+              исчезнет и у покупателей.
+            </p>
+            <Field label="Название вашей группы или магазина">
+              <input
+                name="name"
+                placeholder="Например, Доступный шоппинг"
+                required
+                maxLength={80}
+              />
+            </Field>
+            {error ? (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            ) : null}
+            <Button busy={busy} className="full">
+              Удалить пример и начать
+            </Button>
+          </form>
+        </Modal>
+      ) : null}
       {modal === "help" ? (
         <Modal title="Как провести первую закупку" onClose={closeModal}>
           <div className="help-content">
@@ -1303,6 +1366,10 @@ export function Dashboard({
             data.campaigns.find((c) => c.id === selected.campaign_id)?.name ||
             ""
           }
+          campaignCompleted={
+            data.campaigns.find((c) => c.id === selected.campaign_id)
+              ?.status === "completed"
+          }
           onClose={() => {
             if (!busy) {
               setSelectedId(null);
@@ -1332,6 +1399,12 @@ export function Dashboard({
                 orders: current.orders.map((order) => order.id === result.orderId
                   ? { ...order, paid: result.paid, payments: order.payments?.filter((p) => p.id !== paymentId) } : order),
               } : current),
+            )
+          }
+          onDismissReport={() =>
+            run(
+              () => request(`/api/orders/${selected.id}/payment-report`, "DELETE"),
+              "Отметка об оплате снята",
             )
           }
           onStatus={(status) =>

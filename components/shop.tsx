@@ -17,7 +17,7 @@ import {
   Logo,
   Modal,
   Photo,
-  dateText,
+  deadlineText,
   request,
 } from "./primitives";
 import { collecting, money } from "@/lib/domain";
@@ -37,7 +37,7 @@ export function Shop({
   /** Opens this product at once: the link sent to WhatsApp names it. */
   productId?: string;
 }) {
-  const [cart, setCart] = useCart(campaign.id, products),
+  const [cart, setCart, lost] = useCart(campaign.id, products),
     [selected, setSelected] = useState<Product | null>(
       () => products.find((p) => p.id === productId) || null,
     ),
@@ -104,13 +104,24 @@ export function Shop({
             }}
           />
           {open
-            ? `Собираем до ${dateText(campaign.closes_at)}`
+            ? `Собираем до ${deadlineText(campaign.closes_at)}`
             : "Приём заказов завершён"}
         </span>
       </div>
       {!open ? (
         <div className="info-banner">
           Сбор закрыт. Новые заказы в этой закупке больше не принимаются.
+        </div>
+      ) : null}
+      {lost.length ? (
+        <div className="info-banner cart-lost" role="status">
+          <span>
+            Больше нельзя заказать: {lost.join("; ")}. Мы убрали это из вашей
+            корзины, проверьте сумму.
+          </span>
+          <Button variant="secondary" onClick={() => setCart(cart)}>
+            Понятно
+          </Button>
         </div>
       ) : null}
       <div className="shop-grid">

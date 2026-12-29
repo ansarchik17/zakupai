@@ -21,14 +21,14 @@ mkdirSync("work", { recursive: true });
 const directory = mkdtempSync(resolve("work/component-tests-"));
 const outfile = resolve(directory, "components.mjs");
 await build({
-  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {restoreCart, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
+  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {deadlineText} from "./components/primitives"; export {restoreCart, unavailable, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
   outfile, bundle: true, packages: "external", platform: "node", format: "esm", jsx: "automatic",
   plugins: [{ name: "test-navigation", setup(build) {
     build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "test" }));
     build.onLoad({ filter: /.*/, namespace: "test" }, () => ({ contents: "export const useRouter=()=>({replace(){},refresh(){}});" }));
   } }],
 });
-const { OrderDetails, Dashboard, restoreCart, orderKey } = await import(pathToFileURL(outfile).href);
+const { deadlineText, OrderDetails, Dashboard, restoreCart, unavailable, orderKey } = await import(pathToFileURL(outfile).href);
 const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); globalThis.fetch = originalFetch; history.replaceState({}, "", "/"); });
 after(() => { dom.window.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -303,5 +303,76 @@ test("корзина восстанавливается по текущим це
     const key = await orderKey("c1", "заказ 1");
     assert.equal(await orderKey("c1", "заказ 1"), key);
     assert.notEqual(await orderKey("c1", "заказ 2"), key);
+  } finally { f.sqlite.close(); }
+});
+
+test("заказ отменяется только после подтверждения, ошибочная отмена возвращается", async () => {
+  const f = await fixture();
+  try {
+    const sent: string[] = [];
+    globalThis.fetch = async (url, init) => {
+      if (init?.method === "PATCH") {
+        const input = JSON.parse(String(init.body));
+        sent.push(input.status);
+        await f.repo.setOrderStatus("ui-owner", f.created.id, input);
+        return json({ ok: true });
+      }
+      return json({ data: await f.repo.dashboard("ui-owner") });
+    };
+    render(React.createElement(Dashboard, { initial: f.data, userName: "Тест" }));
+    const user = userEvent.setup();
+    await user.click(screen.getByText(`№${f.created.number}`));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "Отменить заказ" }));
+    assert.deepEqual(sent, []);
+    await user.click(dialog.getByRole("button", { name: "Не отменять" }));
+    await user.click(dialog.getByRole("button", { name: "Отменить заказ" }));
+    await user.click(dialog.getByRole("button", { name: "Да, отменить заказ" }));
+    await user.click(await dialog.findByRole("button", { name: /Вернуть «Новый»/ }));
+    await dialog.findByRole("button", { name: "Отметить выкуп" });
+    assert.deepEqual(sent, ["cancelled", "new"]);
+  } finally { f.sqlite.close(); }
+});
+
+test("срок сбора показывает время по Казахстану", () => {
+  assert.match(deadlineText("2027-01-05T04:30:00.000Z"), /^5 янв\.?.* 09:30$/);
+});
+
+test("пропавшие из продажи товары корзины называются покупателю", async () => {
+  const f = await fixture();
+  try {
+    const [product] = f.data.products, good = { id: product.id, name: product.name, size: "M", color: "Белый", quantity: 1 };
+    const raw = JSON.stringify([good, { ...good, id: "gone", name: "Скрытый" }, { ...good, size: "XXL" }, { id: "old", size: "M", color: "Белый", quantity: 1 }, null]);
+    assert.deepEqual(unavailable(raw, [product]), ["Скрытый (M, Белый)", "Тестовый товар (XXL, Белый)", "Товар"]);
+    assert.deepEqual([unavailable(JSON.stringify([good]), [product]), unavailable("", [product]), unavailable("{битый", [product])], [[], [], []]);
+  } finally { f.sqlite.close(); }
+});
+
+test("подсказка «Проверить оплаты» открывает столько заказов, сколько обещает", async () => {
+  const f = await fixture();
+  try {
+    await f.repo.createOrder({ ...f.input, idempotencyKey: crypto.randomUUID() }, "ui-owner");
+    const paid = await f.repo.createOrder({ ...f.input, idempotencyKey: crypto.randomUUID() }, "ui-owner");
+    await f.repo.pay("ui-owner", f.created.id, { amount: 4000, idempotencyKey: crypto.randomUUID() });
+    await f.repo.pay("ui-owner", paid.id, { amount: 10000, idempotencyKey: crypto.randomUUID() });
+    render(React.createElement(Dashboard, { initial: await f.repo.dashboard("ui-owner"), userName: "Тест" }));
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Поиск заказов"), "ничего такого");
+    await user.click(screen.getByRole("button", { name: /Проверить оплаты\s*2 заказов ждут/ }));
+    assert.ok(screen.getByText(/Показано 2 из 3/));
+    assert.equal(screen.queryByText(`№${paid.number}`), null);
+    await user.click(screen.getByRole("button", { name: "Частично" }));
+    assert.ok(screen.getByText(/Показано 1 из 3/));
+  } finally { f.sqlite.close(); }
+});
+
+test("окно, закрытое браузером во время сохранения, открывается снова", async () => {
+  const f = await fixture();
+  try {
+    render(React.createElement(OrderDetails, { ...detailProps(f.data.orders[0]), busy: true, onPay: async () => true }));
+    const dialog = screen.getByRole("dialog") as HTMLDialogElement;
+    dialog.removeAttribute("open");
+    fireEvent(dialog, new dom.window.Event("close"));
+    assert.equal(dialog.open, true);
   } finally { f.sqlite.close(); }
 });
