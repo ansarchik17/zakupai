@@ -183,6 +183,32 @@ export function AdminDashboard({
               </div>
             </div>
           )}
+          {mailConfigured && (
+            <div className="admin-mail-check">
+              <Mail size={17} />
+              <span>
+                Проверьте почту до первого приглашения: пробное письмо придёт
+                на адрес, с которого сайт отправляет письма.
+              </span>
+              <Button
+                variant="secondary"
+                busy={busy}
+                onClick={() =>
+                  run(async () => {
+                    const { to } = await request<{ to: string }>(
+                      "/api/admin/mail/test",
+                      "POST",
+                    );
+                    setNotice(
+                      `Почта работает. Письмо отправлено на ${to}, проверьте входящие.`,
+                    );
+                  })
+                }
+              >
+                Отправить проверочное письмо
+              </Button>
+            </div>
+          )}
           {error && (
             <div className="error-banner" role="alert">
               {error}

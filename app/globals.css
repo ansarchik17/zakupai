@@ -2443,6 +2443,21 @@ td small {
   gap: 12px;
   align-items: flex-start;
 }
+.admin-mail-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.admin-mail-check > span {
+  flex: 1 1 240px;
+}
+.admin-mail-check > svg {
+  flex-shrink: 0;
+}
 .admin-mail-note > svg {
   flex-shrink: 0;
   margin-top: 3px;

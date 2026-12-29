@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { smtpConfig, smtpTransaction } from "../lib/smtp-transport.ts";
+import { mailProblem, smtpConfig, smtpTransaction } from "../lib/smtp-transport.ts";
 import type { SmtpConnector, SmtpSocket } from "../lib/smtp-transport.ts";
 
 const settings = {
@@ -148,5 +148,16 @@ test("ошибка SMTP-аутентификации не раскрывает �
       e instanceof Error &&
       e.message.includes("535") &&
       !e.message.includes(settings.SMTP_PASSWORD),
+  );
+});
+
+test("ошибка почты объясняет, что исправить, лишние пробелы в адресе не мешают", () => {
+  assert.match(mailProblem(new Error("SMTP rejected step (535)")), /пароль приложения/);
+  assert.match(mailProblem(new Error("SMTP connection timed out")), /не отвечает/);
+  assert.match(mailProblem(new Error("secret detail")), /^Не удалось отправить/);
+  assert.equal(smtpConfig({ SMTP_USERNAME: " sender@example.test\n" }).fromEmail, "sender@example.test");
+  assert.throws(
+    () => smtpConfig({ SMTP_USERNAME: "не адрес" }),
+    (error) => /SMTP_USERNAME/.test(mailProblem(error)),
   );
 });
