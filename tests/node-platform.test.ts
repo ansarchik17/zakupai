@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
 import { libsqlDatabase } from "../platform/node/libsql-database.ts";
+import { env } from "../platform/node/workers.ts";
 import { connect } from "../platform/node/sockets.ts";
 import { smtpConfig, smtpTransaction } from "../lib/smtp-transport.ts";
 
@@ -84,5 +85,33 @@ test("Node SMTP socket never sends the password when TLS cannot be established",
     assert.equal(received.includes("AUTH"), false);
   } finally {
     server.close();
+  }
+});
+
+test("Gmail needs only an address and an app password on Vercel", () => {
+  const keys = [
+    "TURSO_AUTH_TOKEN",
+    "EMAIL_CODE_SECRET",
+    "SMTP_USERNAME",
+    "SMTP_FROM_EMAIL",
+  ];
+  const saved = keys.map((key) => [key, process.env[key]] as const);
+  try {
+    for (const key of keys) delete process.env[key];
+    assert.equal(env.EMAIL_CODE_SECRET, undefined);
+    assert.equal(env.SMTP_FROM_EMAIL, undefined);
+    process.env.TURSO_AUTH_TOKEN = "test-token";
+    process.env.SMTP_USERNAME = "sender@example.test";
+    assert.match(String(env.EMAIL_CODE_SECRET), /^[a-f0-9]{64}$/);
+    assert.equal(env.EMAIL_CODE_SECRET, env.EMAIL_CODE_SECRET);
+    assert.equal(env.SMTP_FROM_EMAIL, "sender@example.test");
+    process.env.EMAIL_CODE_SECRET = "a".repeat(64);
+    process.env.SMTP_FROM_EMAIL = "other@example.test";
+    assert.equal(env.EMAIL_CODE_SECRET, "a".repeat(64));
+    assert.equal(env.SMTP_FROM_EMAIL, "other@example.test");
+  } finally {
+    for (const [key, value] of saved)
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
   }
 });
