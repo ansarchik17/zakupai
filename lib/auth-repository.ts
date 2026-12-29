@@ -87,21 +87,36 @@ export class AuthRepository {
     password?: string;
     name?: string;
   }) {
-    if (!config.email || !(config.hash || config.password)) return;
+    // Settings pages often keep a stray space or line break from pasting.
+    const password = config.password?.trim() ?? "";
+    if (!config.email || !(config.hash || password)) return;
     const address = email.parse(config.email);
     let hash = config.hash;
     if (!hash) {
       const existing = await this.db
-        .prepare("SELECT id FROM users WHERE email=?")
+        .prepare("SELECT * FROM users WHERE email=?")
         .bind(address)
-        .first();
-      if (existing) return;
-      if (config.password!.length < 10 || config.password!.length > 128)
+        .first<StoredUser>();
+      // Until the first login a mistyped password can be corrected in the
+      // server settings. After that only the account owner changes it.
+      if (existing && (existing.role !== "admin" || existing.last_login_at))
+        return;
+      if (password.length < 10 || password.length > 128)
         throw new AppError(
           "Пароль администратора в настройках сервера должен быть от 10 до 128 символов",
           503,
         );
-      hash = await hashPassword(config.password!);
+      if (existing) {
+        if (!(await verifyPassword(password, existing.password_hash)))
+          await this.db
+            .prepare(
+              "UPDATE users SET password_hash=? WHERE id=? AND last_login_at IS NULL",
+            )
+            .bind(await hashPassword(password), existing.id)
+            .run();
+        return;
+      }
+      hash = await hashPassword(password);
     }
     if (!/^scrypt\$32768\$8\$3\$[a-f0-9]{32}\$[a-f0-9]{64}$/.test(hash))
       throw new Error("Invalid bootstrap password hash");
