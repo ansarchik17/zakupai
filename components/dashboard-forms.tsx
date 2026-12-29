@@ -480,10 +480,12 @@ export function OrderDetails({
             <dt>Оплата подтверждена</dt>
             <dd className="green-text">{money(order.paid)}</dd>
           </div>
-          <div>
-            <dt>Осталось оплатить</dt>
-            <dd>{money(order.total - order.paid)}</dd>
-          </div>
+          {order.status !== "cancelled" ? (
+            <div>
+              <dt>Осталось оплатить</dt>
+              <dd>{money(order.total - order.paid)}</dd>
+            </div>
+          ) : null}
         </dl>
         {order.payments?.length ? (
           <div className="payment-history">

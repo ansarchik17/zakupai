@@ -21,14 +21,14 @@ mkdirSync("work", { recursive: true });
 const directory = mkdtempSync(resolve("work/component-tests-"));
 const outfile = resolve(directory, "components.mjs");
 await build({
-  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {deadlineText} from "./components/primitives"; export {restoreCart, unavailable, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
+  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {OrderStatus} from "./components/order-status"; export {deadlineText} from "./components/primitives"; export {restoreCart, unavailable, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
   outfile, bundle: true, packages: "external", platform: "node", format: "esm", jsx: "automatic",
   plugins: [{ name: "test-navigation", setup(build) {
     build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "test" }));
     build.onLoad({ filter: /.*/, namespace: "test" }, () => ({ contents: "export const useRouter=()=>({replace(){},refresh(){}});" }));
   } }],
 });
-const { deadlineText, OrderDetails, Dashboard, restoreCart, unavailable, orderKey } = await import(pathToFileURL(outfile).href);
+const { deadlineText, OrderStatus, OrderDetails, Dashboard, restoreCart, unavailable, orderKey } = await import(pathToFileURL(outfile).href);
 const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); globalThis.fetch = originalFetch; history.replaceState({}, "", "/"); });
 after(() => { dom.window.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -430,5 +430,19 @@ test("товар закрытой закупки не помечен как пр
     await show();
     assert.equal(screen.queryByText("Принимает заказы"), null);
     assert.ok(screen.getByText("Сбор закрыт"));
+  } finally { f.sqlite.close(); }
+});
+
+test("в отменённом заказе покупателя не просят платить", async () => {
+  const f = await fixture();
+  try {
+    const show = async () => { cleanup(); render(React.createElement(OrderStatus, { initial: await f.repo.publicOrder(f.created.token), token: f.created.token })); };
+    await show();
+    assert.ok(screen.getByText("Осталось оплатить"));
+    await f.repo.setOrderStatus("ui-owner", f.created.id, { status: "cancelled", expectedStatus: "new" });
+    await show();
+    assert.ok(screen.getByText("Заказ отменён"));
+    assert.equal(screen.queryByText("Осталось оплатить"), null);
+    assert.equal(screen.queryByRole("button", { name: "Я оплатил" }), null);
   } finally { f.sqlite.close(); }
 });
