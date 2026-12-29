@@ -365,3 +365,14 @@ test("подсказка «Проверить оплаты» открывает 
     assert.ok(screen.getByText(/Показано 1 из 3/));
   } finally { f.sqlite.close(); }
 });
+
+test("окно, закрытое браузером во время сохранения, открывается снова", async () => {
+  const f = await fixture();
+  try {
+    render(React.createElement(OrderDetails, { ...detailProps(f.data.orders[0]), busy: true, onPay: async () => true }));
+    const dialog = screen.getByRole("dialog") as HTMLDialogElement;
+    dialog.removeAttribute("open");
+    fireEvent(dialog, new dom.window.Event("close"));
+    assert.equal(dialog.open, true);
+  } finally { f.sqlite.close(); }
+});
