@@ -7,7 +7,6 @@ import {
   ArrowUpRight,
   Check,
   CheckCheck,
-  ChevronDown,
   ChevronRight,
   ClipboardList,
   Clock3,
@@ -355,7 +354,6 @@ export function Dashboard({
             <strong>{data.workspace.name}</strong>
             <small>Организатор закупок</small>
           </div>
-          <ChevronDown size={15} />
         </div>
         <nav aria-label="Основная навигация">
           {views.map((v) => (
