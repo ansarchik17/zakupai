@@ -1392,6 +1392,12 @@ export function Dashboard({
               } : current),
             )
           }
+          onDismissReport={() =>
+            run(
+              () => request(`/api/orders/${selected.id}/payment-report`, "DELETE"),
+              "Отметка об оплате снята",
+            )
+          }
           onStatus={(status) =>
             run(
               () =>

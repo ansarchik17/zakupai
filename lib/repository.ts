@@ -547,6 +547,34 @@ export class Repository {
       .bind(publicToken)
       .run();
   }
+  /** The money did not arrive: the buyer can report the payment again. */
+  async dismissPaymentReport(owner: string, orderId: string) {
+    const w = await this.requireWorkspace(owner);
+    const order = await this.db
+      .prepare("SELECT number FROM orders WHERE id=? AND workspace_id=?")
+      .bind(orderId, w.id)
+      .first<{ number: string }>();
+    if (!order) throw new AppError("Заказ не найден", 404);
+    await this.db.batch([
+      this.db
+        .prepare(
+          "UPDATE orders SET payment_reported=0 WHERE id=? AND workspace_id=? AND payment_reported=1",
+        )
+        .bind(orderId, w.id),
+      this.db
+        .prepare(
+          "INSERT INTO activity (id,workspace_id,order_id,action,actor,created_at) SELECT ?,?,?,?,?,? WHERE changes()>0",
+        )
+        .bind(
+          uuid(),
+          w.id,
+          orderId,
+          `Заказ №${order.number}: сообщение об оплате снято, деньги не поступили`,
+          "Организатор",
+          now(),
+        ),
+    ]);
+  }
   async pay(owner: string, orderId: string, input: unknown) {
     const w = await this.requireWorkspace(owner),
       d = paymentInput.parse(input);

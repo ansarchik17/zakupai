@@ -409,6 +409,7 @@ export function OrderDetails({
   onPay,
   onReverse,
   onStatus,
+  onDismissReport,
   customerPath,
 }: {
   order: Order;
@@ -420,6 +421,7 @@ export function OrderDetails({
   onPay: (d: unknown) => Promise<boolean>;
   onReverse: (paymentId: string) => Promise<boolean>;
   onStatus: (s: string) => Promise<boolean>;
+  onDismissReport?: () => Promise<boolean>;
   customerPath?: string;
 }) {
   const remaining = order.total - order.paid;
@@ -534,7 +536,20 @@ export function OrderDetails({
         {order.payment_reported && order.paid < order.total ? (
           <div className="info-banner">
             Клиент сообщил об оплате. Проверьте поступление перед
-            подтверждением.
+            подтверждением. Если денег нет, снимите отметку: клиент сможет
+            сообщить об оплате ещё раз.
+            {onDismissReport ? (
+              <div>
+                <button
+                  type="button"
+                  className="text-link"
+                  disabled={busy}
+                  onClick={() => onDismissReport()}
+                >
+                  Деньги не пришли, снять отметку
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : null}
         {order.paid < order.total && order.status !== "cancelled" ? (

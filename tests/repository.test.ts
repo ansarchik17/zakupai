@@ -635,3 +635,19 @@ test("состояние заказа возвращается на шаг на�
   await assert.rejects(go("cancelled", "new"), /Закупка завершена/);
   assert.equal(await status(), "cancelled");
 });
+
+test("ложное сообщение об оплате снимает только владелец, покупатель может сообщить снова", async () => {
+  const f = await fixture(),
+    order = await f.repo.createOrder(f.input()),
+    reported = async () => (await f.repo.publicOrder(order.token)).order.payment_reported,
+    events = () => f.sqlite.prepare("SELECT COUNT(*) n FROM activity WHERE action LIKE '%не поступили'").get()!.n;
+  await f.repo.createWorkspace("owner-b", { name: "Чужая" });
+  await f.repo.reportPayment(order.token);
+  await assert.rejects(f.repo.dismissPaymentReport("owner-b", order.id), /не найден/);
+  assert.equal(await reported(), 1);
+  await f.repo.dismissPaymentReport("owner-a", order.id);
+  await f.repo.dismissPaymentReport("owner-a", order.id);
+  assert.deepEqual([await reported(), events()], [0, 1]);
+  await f.repo.reportPayment(order.token);
+  assert.equal(await reported(), 1);
+});
