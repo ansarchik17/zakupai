@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { Repository } from "../lib/repository.ts";
 import { leaveDemo, seedDemo } from "../lib/demo.ts";
 import type { Database } from "../lib/repository.ts";
-import { checkoutInput, csv, formatOptions, ordersTable, parseOptions, procurement, productInput, settingsInput } from "../lib/domain.ts";
+import { checkoutInput, csv, formatOptions, matchesSearch, ordersTable, parseOptions, procurement, productInput, settingsInput } from "../lib/domain.ts";
 import { validationMessage } from "../lib/validation-message.ts";
 
 function setup() {
@@ -664,4 +664,12 @@ test("выгрузка заказов содержит товары, разме�
   assert.deepEqual(String(cell("Состав")).split("; ").sort(), ["Кроссовки, 38, Белый × 2", "Кроссовки, 39, Чёрный × 1"]);
   assert.deepEqual([cell("Количество, шт."), cell("Источник"), cell("Дата")], [3, "По ссылке", "30.12.2026 01:05"]);
   assert.match(csv([row]), /"'=1\+1"/);
+});
+
+test("поиск находит покупателя по телефону в любом виде и по номеру с №", () => {
+  const find = (query: string) => matchesSearch(query, "77005554433", "Айгуль 82B86777 Кроссовки");
+  for (const query of ["", " ", "+7 700 555 44 33", "+77005554433", "87005554433", "8 (700) 555-44-33", "555 44 33", "77005554433", "№82B86777", "№ 82b8", "82B86777", "айгуль", "кросс"])
+    assert.equal(find(query), true, query);
+  for (const query of ["+7 701", "8701", "№99", "Мария", "+", "8 555"])
+    assert.equal(find(query), false, query);
 });

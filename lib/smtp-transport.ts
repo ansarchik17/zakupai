@@ -31,8 +31,12 @@ export function smtpConfig(
 ): SmtpConfig {
   const host = settings.SMTP_HOST || "smtp.gmail.com",
     port = Number(settings.SMTP_PORT || "587");
-  const username = settings.SMTP_USERNAME || settings.SMTP_USER || "",
-    fromEmail = settings.SMTP_FROM_EMAIL || username;
+  const username = (
+      settings.SMTP_USERNAME ||
+      settings.SMTP_USER ||
+      ""
+    ).trim(),
+    fromEmail = (settings.SMTP_FROM_EMAIL || username).trim();
   const implicitTls =
     settings.SMTP_IMPLICIT_TLS === "true" ||
     (settings.SMTP_IMPLICIT_TLS === undefined && port === 465);
@@ -55,6 +59,18 @@ export function smtpConfig(
     fromName: settings.SMTP_FROM_NAME || "ZakupAI",
     implicitTls,
   };
+}
+
+/** What the administrator should fix, without the server's raw answer. */
+export function mailProblem(error: unknown) {
+  const text = error instanceof Error ? error.message : "";
+  if (/\(53[0-9]\)/.test(text))
+    return "Почта не приняла адрес или пароль. Проверьте SMTP_USERNAME и пароль приложения Google в SMTP_PASSWORD: обычный пароль от Gmail не подходит.";
+  if (text.startsWith("Invalid SMTP configuration"))
+    return "Проверьте адрес в SMTP_USERNAME и остальные настройки SMTP: в них ошибка.";
+  if (/timed out|closed|ENOTFOUND|ECONN/i.test(text))
+    return "Почтовый сервер не отвечает. Повторите попытку через несколько минут.";
+  return "Не удалось отправить письмо. Проверьте настройки SMTP и повторите попытку.";
 }
 
 class Conversation {

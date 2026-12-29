@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ShoppingBag, X, LoaderCircle } from "lucide-react";
 import type { ReactNode, ButtonHTMLAttributes } from "react";
 
@@ -41,13 +41,32 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  guard = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  /** Entry forms: an accidental tap or Esc must not lose what was typed. */
+  guard?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const edited = useRef(false),
+    pressedOutside = useRef(false);
+  const [asking, setAsking] = useState(false);
+  const dismiss = () => {
+    if (guard && edited.current) setAsking(true);
+    else onClose();
+  };
+  const outside = (e: { clientX: number; clientY: number }) => {
+    const r = ref.current!.getBoundingClientRect();
+    return (
+      e.clientX < r.left ||
+      e.clientX > r.right ||
+      e.clientY < r.top ||
+      e.clientY > r.bottom
+    );
+  };
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
@@ -63,7 +82,10 @@ export function Modal({
       className={`modal ${wide ? "wide" : ""}`}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        dismiss();
+      }}
+      onInput={() => {
+        edited.current = true;
       }}
       onClose={(e) => {
         // Browsers force-close a dialog on repeated Esc even when the window
@@ -71,17 +93,17 @@ export function Modal({
         if (e.target === e.currentTarget && !e.currentTarget.open)
           e.currentTarget.showModal();
       }}
+      // Selecting text can end outside the window: that is not a tap outside.
+      onPointerDown={(e) => {
+        pressedOutside.current = e.target === e.currentTarget && outside(e);
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          const r = ref.current!.getBoundingClientRect();
-          if (
-            e.clientX < r.left ||
-            e.clientX > r.right ||
-            e.clientY < r.top ||
-            e.clientY > r.bottom
-          )
-            onClose();
-        }
+        if (
+          e.target === e.currentTarget &&
+          pressedOutside.current &&
+          outside(e)
+        )
+          dismiss();
       }}
       aria-label={title}
     >
@@ -94,6 +116,21 @@ export function Modal({
         >
           <X size={20} />
         </button>
+        {asking ? (
+          <div className="modal-guard" role="alert">
+            <span>Закрыть? Введённые данные не сохранятся.</span>
+            <Button type="button" variant="danger" onClick={onClose}>
+              Закрыть
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setAsking(false)}
+            >
+              Продолжить
+            </Button>
+          </div>
+        ) : null}
       </div>
       {children}
     </dialog>

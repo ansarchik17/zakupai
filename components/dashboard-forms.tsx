@@ -5,6 +5,7 @@ import { Button, Modal, Field, Empty, Photo, dateText } from "./primitives";
 import {
   collecting,
   formatOptions,
+  matchesSearch,
   money,
   nextStatuses,
   parseOptions,
@@ -90,6 +91,7 @@ export function CampaignForm({
   );
   return (
     <Modal
+      guard
       title={campaign ? "Изменить закупку" : "Новая закупка"}
       onClose={onClose}
     >
@@ -158,6 +160,7 @@ export function ProductForm({
 }: FormProps & { product?: Product }) {
   return (
     <Modal
+      guard
       title={product ? "Изменить товар" : "Добавить товар"}
       onClose={onClose}
     >
@@ -282,7 +285,7 @@ export function ManualOrder({
     p = products.find((p) => p.id === productId) || products[0],
     attempt = useRef<{ payload: string; key: string } | null>(null);
   return (
-    <Modal title="Добавить заказ за покупателя" onClose={onClose}>
+    <Modal guard title="Добавить заказ за покупателя" onClose={onClose}>
       <form
         className="modal-form"
         onSubmit={(e) => {
@@ -477,10 +480,12 @@ export function OrderDetails({
             <dt>Оплата подтверждена</dt>
             <dd className="green-text">{money(order.paid)}</dd>
           </div>
-          <div>
-            <dt>Осталось оплатить</dt>
-            <dd>{money(order.total - order.paid)}</dd>
-          </div>
+          {order.status !== "cancelled" ? (
+            <div>
+              <dt>Осталось оплатить</dt>
+              <dd>{money(order.total - order.paid)}</dd>
+            </div>
+          ) : null}
         </dl>
         {order.payments?.length ? (
           <div className="payment-history">
@@ -704,7 +709,7 @@ export function Customers({
     grouped.set(o.phone, c);
   }
   const customers = [...grouped.values()].filter((c) =>
-    `${c.name} ${c.phone}`.toLowerCase().includes(query.toLowerCase()),
+    matchesSearch(query, c.phone, c.name),
   );
   return (
     <section className="panel">

@@ -22,6 +22,7 @@ const labels: Record<string, string> = {
   amount: "Сумма",
   email: "Email",
   password: "Пароль",
+  currentPassword: "Текущий пароль",
   code: "Код из письма",
 };
 type Issue = ZodError["issues"][number];

@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { AppError } from "./domain";
 import { directSmtpConfigured, smtp } from "./smtp";
+import { mailProblem } from "./smtp-transport";
 import type { MailMessage } from "./smtp-transport";
 
 export function mailConfigured() {
@@ -42,10 +43,7 @@ async function deliverMail(message: MailMessage) {
       "SMTP delivery failed",
       error instanceof Error ? error.message : "Unknown error",
     );
-    throw new AppError(
-      "Не удалось отправить письмо. Проверьте настройки SMTP и повторите попытку.",
-      503,
-    );
+    throw new AppError(mailProblem(error), 503);
   }
 }
 export function accessLinkUrl(request: Request, token: string) {

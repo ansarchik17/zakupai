@@ -197,6 +197,7 @@ export function Shop({
       ) : null}
       {checkout ? (
         <Modal
+          guard
           title="Ваш заказ"
           onClose={() => {
             if (!busy) setCheckout(false);

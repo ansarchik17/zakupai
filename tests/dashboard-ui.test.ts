@@ -21,14 +21,14 @@ mkdirSync("work", { recursive: true });
 const directory = mkdtempSync(resolve("work/component-tests-"));
 const outfile = resolve(directory, "components.mjs");
 await build({
-  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {deadlineText} from "./components/primitives"; export {restoreCart, unavailable, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
+  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {OrderStatus} from "./components/order-status"; export {deadlineText} from "./components/primitives"; export {restoreCart, unavailable, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
   outfile, bundle: true, packages: "external", platform: "node", format: "esm", jsx: "automatic",
   plugins: [{ name: "test-navigation", setup(build) {
     build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "test" }));
     build.onLoad({ filter: /.*/, namespace: "test" }, () => ({ contents: "export const useRouter=()=>({replace(){},refresh(){}});" }));
   } }],
 });
-const { deadlineText, OrderDetails, Dashboard, restoreCart, unavailable, orderKey } = await import(pathToFileURL(outfile).href);
+const { deadlineText, OrderStatus, OrderDetails, Dashboard, restoreCart, unavailable, orderKey } = await import(pathToFileURL(outfile).href);
 const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); globalThis.fetch = originalFetch; history.replaceState({}, "", "/"); });
 after(() => { dom.window.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -374,5 +374,75 @@ test("окно, закрытое браузером во время сохран
     dialog.removeAttribute("open");
     fireEvent(dialog, new dom.window.Event("close"));
     assert.equal(dialog.open, true);
+  } finally { f.sqlite.close(); }
+});
+
+test("случайное касание рядом с формой не теряет введённое", async () => {
+  const f = await fixture();
+  try {
+    render(React.createElement(Dashboard, { initial: f.data, userName: "Тест", initialView: "products" }));
+    const user = userEvent.setup(), open = () => user.click(screen.getByRole("button", { name: "Добавить товар" })),
+      tap = (down: Element) => {
+        const dialog = screen.getByRole("dialog");
+        fireEvent.pointerDown(down, { clientX: 5, clientY: 5 });
+        fireEvent.click(dialog, { clientX: 5, clientY: 5 });
+      };
+    dom.window.HTMLElement.prototype.getBoundingClientRect = () => ({ left: 100, right: 500, top: 100, bottom: 500 }) as DOMRect;
+    await open();
+    tap(screen.getByRole("dialog"));
+    assert.equal(screen.queryByRole("dialog"), null);
+    await open();
+    const name = screen.getByLabelText("Название товара") as HTMLInputElement;
+    await user.type(name, "Куртка");
+    tap(name);
+    assert.equal(screen.queryByText(/не сохранятся/), null);
+    tap(screen.getByRole("dialog"));
+    assert.ok(screen.getByText(/не сохранятся/));
+    await user.click(screen.getByRole("button", { name: "Продолжить" }));
+    assert.equal(name.value, "Куртка");
+    tap(screen.getByRole("dialog"));
+    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    assert.equal(screen.queryByRole("dialog"), null);
+  } finally {
+    delete (dom.window.HTMLElement.prototype as Partial<HTMLElement>).getBoundingClientRect;
+    f.sqlite.close();
+  }
+});
+
+test("новому организатору подсказывают начать с закупки", async () => {
+  const { db, sqlite } = testDatabase(), repo = new Repository(db);
+  try {
+    await repo.createWorkspace("new", { name: "Новая группа" });
+    render(React.createElement(Dashboard, { initial: await repo.dashboard("new"), userName: "Тест", initialView: "products" }));
+    assert.equal((screen.getByRole("button", { name: "Добавить товар" }) as HTMLButtonElement).disabled, true);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Создать закупку" }));
+    assert.ok(screen.getByLabelText("Сбор заказов до"));
+  } finally { sqlite.close(); }
+});
+
+test("товар закрытой закупки не помечен как принимающий заказы", async () => {
+  const f = await fixture();
+  try {
+    const show = async () => { cleanup(); render(React.createElement(Dashboard, { initial: await f.repo.dashboard("ui-owner"), userName: "Тест", initialView: "products" })); };
+    await show();
+    assert.ok(screen.getByText("Принимает заказы"));
+    await f.repo.setCampaign("ui-owner", f.input.campaignId, "closed");
+    await show();
+    assert.equal(screen.queryByText("Принимает заказы"), null);
+    assert.ok(screen.getByText("Сбор закрыт"));
+  } finally { f.sqlite.close(); }
+});
+
+test("в отменённом заказе покупателя не просят платить", async () => {
+  const f = await fixture();
+  try {
+    const show = async () => { cleanup(); render(React.createElement(OrderStatus, { initial: await f.repo.publicOrder(f.created.token), token: f.created.token })); };
+    await show();
+    assert.ok(screen.getByText("Осталось оплатить"));
+    await f.repo.setOrderStatus("ui-owner", f.created.id, { status: "cancelled", expectedStatus: "new" });
+    await show();
+    assert.ok(screen.getByText("Заказ отменён"));
+    assert.equal(screen.queryByText("Осталось оплатить"), null);
+    assert.equal(screen.queryByRole("button", { name: "Я оплатил" }), null);
   } finally { f.sqlite.close(); }
 });

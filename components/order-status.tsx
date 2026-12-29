@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Check, CheckCheck, Copy, Package, RefreshCw } from "lucide-react";
+import { Check, CheckCheck, Copy, Package, RefreshCw, X } from "lucide-react";
 import { Button, Logo, Photo, request } from "./primitives";
 import { money, statusLabels } from "@/lib/domain";
 import { PaymentBadge } from "./dashboard-forms";
@@ -45,7 +45,11 @@ export function OrderStatus({
       ) : null}
       <section className="status-card">
         <span className="status-head-icon">
-          <CheckCheck size={29} />
+          {order.status === "cancelled" ? (
+            <X size={29} />
+          ) : (
+            <CheckCheck size={29} />
+          )}
         </span>
         <h1>
           {order.status === "cancelled"
@@ -82,14 +86,18 @@ export function OrderStatus({
             <dt>Сумма заказа</dt>
             <dd>{money(order.total)}</dd>
           </div>
-          <div>
-            <dt>Подтверждено</dt>
-            <dd className="green-text">{money(order.paid)}</dd>
-          </div>
-          <div>
-            <dt>Осталось оплатить</dt>
-            <dd>{money(order.total - order.paid)}</dd>
-          </div>
+          {order.status !== "cancelled" ? (
+            <>
+              <div>
+                <dt>Подтверждено</dt>
+                <dd className="green-text">{money(order.paid)}</dd>
+              </div>
+              <div>
+                <dt>Осталось оплатить</dt>
+                <dd>{money(order.total - order.paid)}</dd>
+              </div>
+            </>
+          ) : null}
         </dl>
         {order.status !== "cancelled" && order.paid < order.total ? (
           <section className="status-section">
@@ -128,6 +136,9 @@ export function OrderStatus({
             ) : null}
           </section>
         ) : null}
+        {order.status === "cancelled" ? (
+          <p>Платить за него не нужно. Если есть вопросы, напишите организатору.</p>
+        ) : (
         <section className="status-section">
           <h2>
             <Package
@@ -142,6 +153,7 @@ export function OrderStatus({
           </h2>
           <p>{workspace.pickup}</p>
         </section>
+        )}
         {error ? (
           <p className="error" role="alert">
             {error}

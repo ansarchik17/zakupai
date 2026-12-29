@@ -7,7 +7,6 @@ import {
   ArrowUpRight,
   Check,
   CheckCheck,
-  ChevronDown,
   ChevronRight,
   ClipboardList,
   Clock3,
@@ -50,9 +49,9 @@ import {
   PaymentBadge,
   initials,
 } from "./dashboard-forms";
-import { collecting, money, paymentStatus, procurement, statusLabels } from "@/lib/domain";
-import type { DashboardData, PaymentReceipt } from "@/lib/domain";
-import { LogoutButton } from "./auth-forms";
+import { collecting, matchesSearch, money, paymentStatus, procurement, statusLabels } from "@/lib/domain";
+import type { DashboardData, PaymentReceipt, Product } from "@/lib/domain";
+import { LogoutButton, PasswordForm } from "./auth-forms";
 import { OrderCustomerLink } from "./order-customer-link";
 
 const views = [
@@ -309,10 +308,11 @@ export function Dashboard({
   };
   const orders = scoped.filter(
     (o) =>
-      (!query ||
-        `${o.customer} ${o.phone} ${o.number} ${o.items.map((i) => i.name).join(" ")}`
-          .toLowerCase()
-          .includes(query.toLowerCase())) &&
+      matchesSearch(
+        query,
+        o.phone,
+        `${o.customer} ${o.number} ${o.items.map((i) => i.name).join(" ")}`,
+      ) &&
       (filter === "all" ||
         (filter === "ready" && o.status === "ready") ||
         (o.status !== "cancelled" &&
@@ -327,6 +327,9 @@ export function Dashboard({
     setQuery("");
     setCampaign("");
   };
+  const selling = (p: Product) =>
+    Boolean(p.active) &&
+    data.campaigns.some((c) => c.id === p.campaign_id && collecting(c, now));
   const selected = data.orders.find((o) => o.id === selectedId),
     rows = procurement(data.orders, campaign || undefined),
     openCampaign = data.campaigns.find((c) => collecting(c, now));
@@ -351,7 +354,6 @@ export function Dashboard({
             <strong>{data.workspace.name}</strong>
             <small>Организатор закупок</small>
           </div>
-          <ChevronDown size={15} />
         </div>
         <nav aria-label="Основная навигация">
           {views.map((v) => (
@@ -538,6 +540,30 @@ export function Dashboard({
               </button>
             </div>
           ) : null}
+          {!openCampaign && view !== "campaigns" && view !== "settings" ? (
+            <div className="start-hint" role="note">
+              <span>
+                {data.campaigns.length
+                  ? "Сейчас нет открытой закупки, поэтому товары и заказы не добавить. Создайте новую закупку или продлите прежнюю."
+                  : "Начните с закупки: укажите название и срок сбора. После этого можно добавлять товары и заказы."}
+              </span>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  changeView("campaigns");
+                  if (data.campaigns.length) return;
+                  setError("");
+                  setEditing(null);
+                  setNow(Date.now());
+                  setModal("campaign");
+                }}
+              >
+                {data.campaigns.length
+                  ? "Перейти к закупкам"
+                  : "Создать закупку"}
+              </Button>
+            </div>
+          ) : null}
           {view === "orders" ? (
             <>
               <section className="stats" aria-label="Сводка по заказам">
@@ -606,7 +632,7 @@ export function Dashboard({
                         aria-label="Поиск заказов"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Имя, товар или номер заказа"
+                        placeholder="Имя, телефон, товар или №"
                       />
                     </label>
                     <label className="campaign-filter">
@@ -991,10 +1017,12 @@ export function Dashboard({
                     >
                       <div className="catalog-image">
                         <Photo src={p.image} alt={p.name} />
-                        <span
-                          className={`badge ${p.active ? "paid" : "neutral"}`}
-                        >
-                          {p.active ? "Принимает заказы" : "Скрыт"}
+                        <span className={`badge ${selling(p) ? "paid" : "neutral"}`}>
+                          {!p.active
+                            ? "Скрыт"
+                            : selling(p)
+                              ? "Принимает заказы"
+                              : "Сбор закрыт"}
                         </span>
                       </div>
                       <div className="catalog-info">
@@ -1142,6 +1170,7 @@ export function Dashboard({
             />
           ) : null}
           {view === "settings" ? (
+            <>
             <section className="panel settings-panel">
               <div className="panel-top">
                 <h2>Ваше рабочее пространство</h2>
@@ -1196,6 +1225,13 @@ export function Dashboard({
                 <Button busy={busy}>Сохранить настройки</Button>
               </form>
             </section>
+              <section className="panel settings-panel">
+                <div className="panel-top">
+                  <h2>Пароль для входа</h2>
+                </div>
+                <PasswordForm className="settings-form" />
+              </section>
+            </>
           ) : null}
         </main>
         <footer className="app-footer">

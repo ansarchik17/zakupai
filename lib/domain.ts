@@ -257,6 +257,22 @@ export function ordersTable(
     ]),
   ];
 }
+/**
+ * Finds a buyer by what people paste: "+7 700 555 44 33", "8 700…", "№82B8".
+ * `text` holds everything else that can be searched, such as product names.
+ */
+export function matchesSearch(query: string, phone: string, text: string) {
+  const q = query.trim().toLowerCase().replace(/^№\s*/, "");
+  if (!q) return true;
+  if (`${text} ${phone}`.toLowerCase().includes(q)) return true;
+  if (!/^\+?[\d\s()-]+$/.test(q)) return false;
+  const digits = q.replace(/\D/g, "");
+  return Boolean(
+    digits &&
+      (phone.includes(digits) ||
+        (digits[0] === "8" && phone.startsWith("7" + digits.slice(1)))),
+  );
+}
 export type Workspace = {
   id: string;
   owner_id: string;

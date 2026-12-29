@@ -23,7 +23,7 @@ import {
   dateText,
   request,
 } from "./primitives";
-import { LogoutButton } from "./auth-forms";
+import { LogoutButton, PasswordForm } from "./auth-forms";
 
 type LinkResult = { url: string; expiresAt: string; delivery: string };
 export function AdminDashboard({
@@ -39,6 +39,7 @@ export function AdminDashboard({
     [view, setView] = useState("organizers"),
     [query, setQuery] = useState(""),
     [modal, setModal] = useState(false),
+    [passwordOpen, setPasswordOpen] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
@@ -103,6 +104,10 @@ export function AdminDashboard({
           <div className="admin-profile">
             <strong>{userName}</strong>
             <small>Управление ZakupAI</small>
+            <Button variant="ghost" onClick={() => setPasswordOpen(true)}>
+              <KeyRound size={17} />
+              Сменить пароль
+            </Button>
             <LogoutButton />
           </div>
         </div>
@@ -176,6 +181,32 @@ export function AdminDashboard({
                   ссылки для создания аккаунта недостаточно.
                 </p>
               </div>
+            </div>
+          )}
+          {mailConfigured && (
+            <div className="admin-mail-check">
+              <Mail size={17} />
+              <span>
+                Проверьте почту до первого приглашения: пробное письмо придёт
+                на адрес, с которого сайт отправляет письма.
+              </span>
+              <Button
+                variant="secondary"
+                busy={busy}
+                onClick={() =>
+                  run(async () => {
+                    const { to } = await request<{ to: string }>(
+                      "/api/admin/mail/test",
+                      "POST",
+                    );
+                    setNotice(
+                      `Почта работает. Письмо отправлено на ${to}, проверьте входящие.`,
+                    );
+                  })
+                }
+              >
+                Отправить проверочное письмо
+              </Button>
             </div>
           )}
           {error && (
@@ -428,6 +459,7 @@ export function AdminDashboard({
       </main>
       {modal && (
         <Modal
+          guard
           title="Пригласить организатора"
           onClose={() => {
             if (!busy) setModal(false);
@@ -501,6 +533,11 @@ export function AdminDashboard({
               <ArrowRight size={17} />
             </Button>
           </form>
+        </Modal>
+      )}
+      {passwordOpen && (
+        <Modal title="Сменить пароль" onClose={() => setPasswordOpen(false)}>
+          <PasswordForm className="modal-form" />
         </Modal>
       )}
       {link && (
