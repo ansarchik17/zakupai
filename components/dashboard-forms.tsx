@@ -4,8 +4,10 @@ import { ArrowRight, Check, ChevronRight, Search } from "lucide-react";
 import { Button, Modal, Field, Empty, Photo, dateText } from "./primitives";
 import {
   collecting,
+  formatOptions,
   money,
   nextStatuses,
+  parseOptions,
   paymentLabels,
   paymentStatus,
   statusLabels,
@@ -45,11 +47,35 @@ type FormProps = {
   onClose: () => void;
   onSubmit: (d: unknown) => void;
 };
-const list = (value: FormDataEntryValue | null) =>
-  String(value)
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+/** Shows how the list was understood before it is saved. */
+function OptionsField({
+  label,
+  name,
+  values,
+  placeholder,
+}: {
+  label: string;
+  name: string;
+  values: string[];
+  placeholder: string;
+}) {
+  const [text, setText] = useState(() => formatOptions(values)),
+    options = parseOptions(text);
+  return (
+    <Field
+      label={label}
+      hint={options.length ? `Получится: ${options.join(" · ")}` : undefined}
+    >
+      <input
+        name={name}
+        required
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={placeholder}
+      />
+    </Field>
+  );
+}
 export function CampaignForm({
   campaign,
   now,
@@ -144,8 +170,8 @@ export function ProductForm({
             name: f.get("name"),
             description: f.get("description"),
             price: Number(f.get("price")),
-            sizes: list(f.get("sizes")),
-            colors: list(f.get("colors")),
+            sizes: parseOptions(String(f.get("sizes"))),
+            colors: parseOptions(String(f.get("colors"))),
             image: f.get("image"),
           });
         }}
@@ -198,12 +224,18 @@ export function ProductForm({
           />
         </Field>
         <div className="form-columns">
-          <Field label="Размеры через запятую">
-            <input name="sizes" required defaultValue={product?.sizes.join(", ")} placeholder="36, 37, 38, 39" />
-          </Field>
-          <Field label="Цвета через запятую">
-            <input name="colors" required defaultValue={product?.colors.join(", ")} placeholder="Белый, Чёрный" />
-          </Field>
+          <OptionsField
+            label="Размеры через запятую"
+            name="sizes"
+            values={product?.sizes || []}
+            placeholder="38, 38,5, 39"
+          />
+          <OptionsField
+            label="Цвета через запятую"
+            name="colors"
+            values={product?.colors || []}
+            placeholder="Белый, Чёрный"
+          />
         </div>
         <Field
           label="Ссылка на фотографию"

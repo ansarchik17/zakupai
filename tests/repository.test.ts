@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { Repository } from "../lib/repository.ts";
 import type { Database } from "../lib/repository.ts";
-import { checkoutInput, csv, procurement, productInput, settingsInput } from "../lib/domain.ts";
+import { checkoutInput, csv, formatOptions, parseOptions, procurement, productInput, settingsInput } from "../lib/domain.ts";
 import { validationMessage } from "../lib/validation-message.ts";
 
 function setup() {
@@ -561,4 +561,22 @@ test("ошибки проверки написаны без технически
   assert.equal(texts[1], "Укажите телефон в формате +7 700 123 45 67");
   for (const text of texts) assert.doesNotMatch(text.replace(/Email|Kaspi/g, ""), /[a-z]/i, text);
   f.sqlite.close();
+});
+
+test("половинные размеры не разбиваются на два", () => {
+  const cases: [string, string[]][] = [
+    ["38, 38,5, 39", ["38", "38,5", "39"]],
+    ["38,38,5,39", ["38", "38,5", "39"]],
+    ["7, 7,5, 8", ["7", "7,5", "8"]],
+    ["7,5; 8", ["7,5", "8"]],
+    ["4,5,6", ["4", "5", "6"]],
+    ["35,36,37", ["35", "36", "37"]],
+    ["48,50,52", ["48", "50", "52"]],
+    ["S,M, L,,S", ["S", "M", "L"]],
+    ["Белый, Чёрный", ["Белый", "Чёрный"]],
+    [" , ", []],
+  ];
+  for (const [text, expected] of cases) assert.deepEqual(parseOptions(text), expected, text);
+  for (const values of [["7,5"], ["38", "38,5"], ["S", "M"], ["Один"]])
+    assert.deepEqual(parseOptions(formatOptions(values)), values);
 });

@@ -7,6 +7,32 @@ export class AppError extends Error {
     this.status = status;
   }
 }
+/**
+ * Splits "38, 38,5, 39" without breaking the half size apart. A comma without a
+ * space counts as a decimal one before a single 5, when the size has two digits
+ * or the other values are separated by a comma with a space. Semicolons always
+ * separate, so any list can be written unambiguously.
+ */
+export function parseOptions(text: string) {
+  const spaced = /,\s/.test(text),
+    separator = /[;\n]/.test(text)
+      ? /[;\n]/
+      : spaced
+        ? /(?<!\d),|,(?!5(?!\d))/
+        : /(?<!\d\d),|,(?!5(?!\d))/;
+  return [
+    ...new Set(
+      text
+        .split(separator)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+/** The reverse of parseOptions, for editing. */
+export const formatOptions = (values: string[]) =>
+  values.join(values.some((v) => v.includes(",")) ? "; " : ", ") +
+  (values.length === 1 && values[0].includes(",") ? ";" : "");
 const label = z.string().trim().min(1).max(80);
 export const workspaceInput = z
   .object({ name: label, demo: z.boolean().default(false) })
