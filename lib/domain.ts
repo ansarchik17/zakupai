@@ -202,6 +202,61 @@ export function csv(rows: (string | number)[][]) {
       .join("\r\n")
   );
 }
+export const sourceLabels: Record<string, string> = {
+  web: "По ссылке",
+  manual: "Добавлен организатором",
+};
+/** The order export: readable in a spreadsheet, one order per row. */
+export function ordersTable(
+  orders: Order[],
+  campaigns: Pick<Campaign, "id" | "name">[],
+): (string | number)[][] {
+  return [
+    [
+      "Заказ",
+      "Клиент",
+      "Телефон",
+      "Закупка",
+      "Состав",
+      "Количество, шт.",
+      "Сумма, ₸",
+      "Оплачено, ₸",
+      "Оплата",
+      "Выполнение",
+      "Комментарий",
+      "Источник",
+      "Дата",
+    ],
+    ...orders.map((o) => [
+      o.number,
+      o.customer,
+      o.phone,
+      campaigns.find((c) => c.id === o.campaign_id)?.name || "",
+      o.items
+        .map((i) => `${i.name}, ${i.size}, ${i.color} × ${i.quantity}`)
+        .join("; "),
+      o.items.reduce((sum, i) => sum + i.quantity, 0),
+      o.total,
+      o.paid,
+      o.status === "cancelled"
+        ? "Отменён"
+        : paymentLabels[paymentStatus(o.paid, o.total)],
+      statusLabels[o.status],
+      o.comment,
+      sourceLabels[o.source] || o.source,
+      new Date(o.created_at)
+        .toLocaleString("ru-RU", {
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          timeZone: "Asia/Almaty",
+        })
+        .replace(",", ""),
+    ]),
+  ];
+}
 export type Workspace = {
   id: string;
   owner_id: string;

@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { Repository } from "../lib/repository.ts";
 import { leaveDemo, seedDemo } from "../lib/demo.ts";
 import type { Database } from "../lib/repository.ts";
-import { checkoutInput, csv, formatOptions, parseOptions, procurement, productInput, settingsInput } from "../lib/domain.ts";
+import { checkoutInput, csv, formatOptions, ordersTable, parseOptions, procurement, productInput, settingsInput } from "../lib/domain.ts";
 import { validationMessage } from "../lib/validation-message.ts";
 
 function setup() {
@@ -650,4 +650,18 @@ test("ложное сообщение об оплате снимает толь�
   assert.deepEqual([await reported(), events()], [0, 1]);
   await f.repo.reportPayment(order.token);
   assert.equal(await reported(), 1);
+});
+
+test("выгрузка заказов содержит товары, размеры, цвета и понятные подписи", async () => {
+  const f = await fixture(),
+    input = f.input();
+  await f.repo.createOrder({ ...input, comment: "=1+1", items: [...input.items, { ...input.items[0], size: "39", color: "Чёрный", quantity: 1 }] });
+  f.sqlite.prepare("UPDATE orders SET created_at='2026-12-29T20:05:00.000Z'").run();
+  const data = (await f.repo.dashboard("owner-a"))!,
+    [head, row] = ordersTable(data.orders, data.campaigns),
+    cell = (name: string) => row[head.indexOf(name)];
+  assert.equal(row.length, head.length);
+  assert.deepEqual(String(cell("Состав")).split("; ").sort(), ["Кроссовки, 38, Белый × 2", "Кроссовки, 39, Чёрный × 1"]);
+  assert.deepEqual([cell("Количество, шт."), cell("Источник"), cell("Дата")], [3, "По ссылке", "30.12.2026 01:05"]);
+  assert.match(csv([row]), /"'=1\+1"/);
 });
