@@ -1,6 +1,7 @@
 import {
   AppError,
   nextStatuses,
+  previousStatus,
   statusLabels,
   checkoutInput,
   paymentInput,
@@ -682,7 +683,8 @@ export class Repository {
     if (!order) throw new AppError("Заказ не найден", 404);
     if (order.status !== d.expectedStatus)
       throw new AppError("Заказ уже изменён. Обновите данные.", 409);
-    if (!nextStatuses[order.status]?.includes(d.status))
+    const back = previousStatus[order.status] === d.status;
+    if (!back && !nextStatuses[order.status]?.includes(d.status))
       throw new AppError("Такое изменение состояния недоступно", 409);
     if (d.status === "cancelled" && order.paid > 0)
       throw new AppError(
@@ -691,11 +693,22 @@ export class Repository {
       );
     if (d.status === "delivered" && order.paid < order.total)
       throw new AppError("Перед выдачей подтвердите полную оплату", 409);
+    if (
+      back &&
+      (await this.db
+        .prepare("SELECT 1 AS done FROM campaigns WHERE id=? AND status='completed'")
+        .bind(order.campaign_id)
+        .first())
+    )
+      throw new AppError(
+        "Закупка завершена, состояние заказа больше не меняется",
+        409,
+      );
     const time = now();
     const updated = await this.db.batch([
       this.db
         .prepare(
-          "UPDATE orders SET status=? WHERE id=? AND workspace_id=? AND status=? AND (?!='cancelled' OR NOT EXISTS(SELECT 1 FROM payments WHERE order_id=? AND reversed_at IS NULL)) AND (?!='delivered' OR total<=COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=? AND reversed_at IS NULL),0))",
+          "UPDATE orders SET status=? WHERE id=? AND workspace_id=? AND status=? AND (?!='cancelled' OR NOT EXISTS(SELECT 1 FROM payments WHERE order_id=? AND reversed_at IS NULL)) AND (?!='delivered' OR total<=COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=? AND reversed_at IS NULL),0)) AND (?=0 OR EXISTS(SELECT 1 FROM campaigns WHERE id=orders.campaign_id AND status!='completed'))",
         )
         .bind(
           d.status,
@@ -706,6 +719,7 @@ export class Repository {
           orderId,
           d.status,
           orderId,
+          Number(back),
         ),
       this.db
         .prepare(
@@ -715,7 +729,7 @@ export class Repository {
           uuid(),
           w.id,
           orderId,
-          `Заказ №${order.number}: ${statusLabels[d.status]}`,
+          `Заказ №${order.number}: ${back ? "возвращён в состояние «" + statusLabels[d.status] + "»" : statusLabels[d.status]}`,
           "Организатор",
           time,
         ),

@@ -305,3 +305,31 @@ test("корзина восстанавливается по текущим це
     assert.notEqual(await orderKey("c1", "заказ 2"), key);
   } finally { f.sqlite.close(); }
 });
+
+test("заказ отменяется только после подтверждения, ошибочная отмена возвращается", async () => {
+  const f = await fixture();
+  try {
+    const sent: string[] = [];
+    globalThis.fetch = async (url, init) => {
+      if (init?.method === "PATCH") {
+        const input = JSON.parse(String(init.body));
+        sent.push(input.status);
+        await f.repo.setOrderStatus("ui-owner", f.created.id, input);
+        return json({ ok: true });
+      }
+      return json({ data: await f.repo.dashboard("ui-owner") });
+    };
+    render(React.createElement(Dashboard, { initial: f.data, userName: "Тест" }));
+    const user = userEvent.setup();
+    await user.click(screen.getByText(`№${f.created.number}`));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "Отменить заказ" }));
+    assert.deepEqual(sent, []);
+    await user.click(dialog.getByRole("button", { name: "Не отменять" }));
+    await user.click(dialog.getByRole("button", { name: "Отменить заказ" }));
+    await user.click(dialog.getByRole("button", { name: "Да, отменить заказ" }));
+    await user.click(await dialog.findByRole("button", { name: /Вернуть «Новый»/ }));
+    await dialog.findByRole("button", { name: "Отметить выкуп" });
+    assert.deepEqual(sent, ["cancelled", "new"]);
+  } finally { f.sqlite.close(); }
+});

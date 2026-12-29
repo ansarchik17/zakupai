@@ -614,3 +614,24 @@ test("выход из демо удаляет только пример и со�
   const clean = (await f.repo.dashboard("other"))!;
   assert.deepEqual([clean.orders, clean.products, clean.campaigns, clean.activity], [[], [], [], []]);
 });
+
+test("состояние заказа возвращается на шаг назад, пока закупка не завершена", async () => {
+  const f = await fixture(),
+    order = await f.repo.createOrder(f.input()),
+    go = (expectedStatus: string, status: string, owner = "owner-a") =>
+      f.repo.setOrderStatus(owner, order.id, { expectedStatus, status }),
+    status = async () => (await f.repo.publicOrder(order.token)).order.status;
+  await go("new", "cancelled");
+  await go("cancelled", "new");
+  await go("new", "purchased");
+  await go("purchased", "received");
+  await go("received", "purchased");
+  await assert.rejects(go("purchased", "ready"), /недоступно/);
+  await go("purchased", "new");
+  assert.equal(await status(), "new");
+  assert.equal(procurement((await f.repo.dashboard("owner-a"))!.orders).length, 1);
+  await go("new", "cancelled");
+  await f.repo.setCampaign("owner-a", f.campaignId, "completed");
+  await assert.rejects(go("cancelled", "new"), /Закупка завершена/);
+  assert.equal(await status(), "cancelled");
+});

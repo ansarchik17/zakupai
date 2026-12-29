@@ -166,6 +166,14 @@ export const nextStatuses: Record<string, string[]> = {
   delivered: [],
   cancelled: [],
 };
+/** One step back, to correct a mistaken click. */
+export const previousStatus: Record<string, string> = {
+  purchased: "new",
+  received: "purchased",
+  ready: "received",
+  delivered: "ready",
+  cancelled: "new",
+};
 export const money = (amount: number) =>
   new Intl.NumberFormat("ru-KZ", { maximumFractionDigits: 0 }).format(amount) +
   " ₸";

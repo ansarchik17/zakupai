@@ -1356,6 +1356,10 @@ export function Dashboard({
             data.campaigns.find((c) => c.id === selected.campaign_id)?.name ||
             ""
           }
+          campaignCompleted={
+            data.campaigns.find((c) => c.id === selected.campaign_id)
+              ?.status === "completed"
+          }
           onClose={() => {
             if (!busy) {
               setSelectedId(null);

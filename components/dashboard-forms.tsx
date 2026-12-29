@@ -10,6 +10,7 @@ import {
   parseOptions,
   paymentLabels,
   paymentStatus,
+  previousStatus,
   statusLabels,
 } from "@/lib/domain";
 import type { Campaign, DashboardData, Order, Product } from "@/lib/domain";
@@ -401,6 +402,7 @@ export function ManualOrder({
 export function OrderDetails({
   order,
   campaignName,
+  campaignCompleted = false,
   onClose,
   busy,
   error,
@@ -411,6 +413,7 @@ export function OrderDetails({
 }: {
   order: Order;
   campaignName: string;
+  campaignCompleted?: boolean;
   onClose: () => void;
   busy: boolean;
   error: string;
@@ -427,6 +430,8 @@ export function OrderDetails({
   const submitting = useRef(false);
   const [paying, setPaying] = useState(false);
   const [reversing, setReversing] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const previous = campaignCompleted ? undefined : previousStatus[order.status];
   return (
     <Modal title={`Заказ №${order.number}`} onClose={onClose}>
       <div className="order-details">
@@ -599,11 +604,12 @@ export function OrderDetails({
                 </Button>
               ))}
             {nextStatuses[order.status]?.includes("cancelled") &&
-            order.paid === 0 ? (
+            order.paid === 0 &&
+            !cancelling ? (
               <Button
                 variant="danger"
                 busy={busy}
-                onClick={() => onStatus("cancelled")}
+                onClick={() => setCancelling(true)}
               >
                 Отменить заказ
               </Button>
@@ -615,6 +621,42 @@ export function OrderDetails({
               </small>
             ) : null}
           </div>
+          {cancelling &&
+          nextStatuses[order.status]?.includes("cancelled") &&
+          order.paid === 0 ? (
+            <div className="payment-confirm" role="group" aria-label="Подтверждение отмены">
+              <small>
+                Отменить заказ №{order.number}? Покупатель увидит отмену на
+                своей странице.
+              </small>
+              <Button
+                variant="danger"
+                busy={busy}
+                onClick={async () => {
+                  if (await onStatus("cancelled")) setCancelling(false);
+                }}
+              >
+                Да, отменить заказ
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setCancelling(false)}
+              >
+                Не отменять
+              </Button>
+            </div>
+          ) : null}
+          {previous ? (
+            <button
+              type="button"
+              className="text-link"
+              disabled={busy}
+              onClick={() => onStatus(previous)}
+            >
+              Нажали по ошибке? Вернуть «{statusLabels[previous]}»
+            </button>
+          ) : null}
         </div>
         {error ? (
           <p className="error" role="alert">
