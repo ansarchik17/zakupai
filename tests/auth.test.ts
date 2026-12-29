@@ -474,3 +474,21 @@ test("код из неотправленного письма и отозван�
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM users").get()!.n, 1);
   f.sqlite.close();
 });
+
+test("чужие неверные пароли не закрывают вход владельцу", async () => {
+  const f = await fixture(),
+    email = f.admin.user.email,
+    guess = (client: string) => f.auth.login({ email, password: "wrong" }, client);
+  for (let i = 0; i < 10; i++)
+    await assert.rejects(guess("203.0.113.9"), { status: 401 });
+  await assert.rejects(guess("203.0.113.9"), { status: 429 });
+  assert.ok(await f.auth.login({ email, password }, "198.51.100.7"));
+  // One IPv6 subscriber cannot reset the counter by changing the address.
+  for (let i = 0; i < 10; i++)
+    await assert.rejects(guess(`2001:db8:1:2::${i + 1}`), { status: 401 });
+  await assert.rejects(guess("2001:db8:1:2::ff"), { status: 429 });
+  // Guessing from many networks is still stopped.
+  f.sqlite.prepare("UPDATE auth_limits SET attempts=200 WHERE key=?").run(await tokenHash(`login-email-total:${email}`));
+  await assert.rejects(guess("192.0.2.1"), { status: 429 });
+  f.sqlite.close();
+});

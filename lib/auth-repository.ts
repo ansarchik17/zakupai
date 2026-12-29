@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AppError } from "./domain.ts";
 import type { Database } from "./repository.ts";
-import { consumeLimit } from "./rate-limit.ts";
+import { clientNetwork, consumeLimit } from "./rate-limit.ts";
 import {
   dummyPasswordHash,
   hashPassword,
@@ -158,8 +158,13 @@ export class AuthRepository {
       .object({ email, password: z.string().min(1).max(128) })
       .strict()
       .parse(input);
-    await this.limit(`login-ip:${client}`, 60);
-    await this.limit(`login-email:${data.email}`, 10);
+    // Counted per network, so a stranger's wrong guesses do not lock the owner
+    // out. The higher overall limit still stops guessing from many addresses.
+    const network = clientNetwork(client),
+      attempts = `login-email:${data.email}:${network}`;
+    await this.limit(`login-ip:${network}`, 60);
+    await this.limit(attempts, 10);
+    await this.limit(`login-email-total:${data.email}`, 200);
     const user = await this.db
       .prepare("SELECT * FROM users WHERE email=?")
       .bind(data.email)
@@ -175,7 +180,7 @@ export class AuthRepository {
       );
     await this.db
       .prepare("DELETE FROM auth_limits WHERE key=?")
-      .bind(await tokenHash(`login-email:${data.email}`))
+      .bind(await tokenHash(attempts))
       .run();
     return { user: publicUser(user), ...(await this.newSession(user.id)) };
   }
