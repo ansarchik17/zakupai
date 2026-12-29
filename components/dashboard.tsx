@@ -51,7 +51,7 @@ import {
   initials,
 } from "./dashboard-forms";
 import { collecting, matchesSearch, money, paymentStatus, procurement, statusLabels } from "@/lib/domain";
-import type { DashboardData, PaymentReceipt } from "@/lib/domain";
+import type { DashboardData, PaymentReceipt, Product } from "@/lib/domain";
 import { LogoutButton, PasswordForm } from "./auth-forms";
 import { OrderCustomerLink } from "./order-customer-link";
 
@@ -328,6 +328,9 @@ export function Dashboard({
     setQuery("");
     setCampaign("");
   };
+  const selling = (p: Product) =>
+    Boolean(p.active) &&
+    data.campaigns.some((c) => c.id === p.campaign_id && collecting(c, now));
   const selected = data.orders.find((o) => o.id === selectedId),
     rows = procurement(data.orders, campaign || undefined),
     openCampaign = data.campaigns.find((c) => collecting(c, now));
@@ -1016,10 +1019,12 @@ export function Dashboard({
                     >
                       <div className="catalog-image">
                         <Photo src={p.image} alt={p.name} />
-                        <span
-                          className={`badge ${p.active ? "paid" : "neutral"}`}
-                        >
-                          {p.active ? "Принимает заказы" : "Скрыт"}
+                        <span className={`badge ${selling(p) ? "paid" : "neutral"}`}>
+                          {!p.active
+                            ? "Скрыт"
+                            : selling(p)
+                              ? "Принимает заказы"
+                              : "Сбор закрыт"}
                         </span>
                       </div>
                       <div className="catalog-info">

@@ -419,3 +419,16 @@ test("новому организатору подсказывают начат�
     assert.ok(screen.getByLabelText("Сбор заказов до"));
   } finally { sqlite.close(); }
 });
+
+test("товар закрытой закупки не помечен как принимающий заказы", async () => {
+  const f = await fixture();
+  try {
+    const show = async () => { cleanup(); render(React.createElement(Dashboard, { initial: await f.repo.dashboard("ui-owner"), userName: "Тест", initialView: "products" })); };
+    await show();
+    assert.ok(screen.getByText("Принимает заказы"));
+    await f.repo.setCampaign("ui-owner", f.input.campaignId, "closed");
+    await show();
+    assert.equal(screen.queryByText("Принимает заказы"), null);
+    assert.ok(screen.getByText("Сбор закрыт"));
+  } finally { f.sqlite.close(); }
+});
