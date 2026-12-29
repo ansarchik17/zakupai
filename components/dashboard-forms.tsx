@@ -90,6 +90,7 @@ export function CampaignForm({
   );
   return (
     <Modal
+      guard
       title={campaign ? "Изменить закупку" : "Новая закупка"}
       onClose={onClose}
     >
@@ -158,6 +159,7 @@ export function ProductForm({
 }: FormProps & { product?: Product }) {
   return (
     <Modal
+      guard
       title={product ? "Изменить товар" : "Добавить товар"}
       onClose={onClose}
     >
@@ -282,7 +284,7 @@ export function ManualOrder({
     p = products.find((p) => p.id === productId) || products[0],
     attempt = useRef<{ payload: string; key: string } | null>(null);
   return (
-    <Modal title="Добавить заказ за покупателя" onClose={onClose}>
+    <Modal guard title="Добавить заказ за покупателя" onClose={onClose}>
       <form
         className="modal-form"
         onSubmit={(e) => {

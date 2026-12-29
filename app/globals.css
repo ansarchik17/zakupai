@@ -1197,6 +1197,7 @@ td small {
 }
 .modal-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   padding: 20px 24px;
@@ -1205,6 +1206,18 @@ td small {
   top: 0;
   background: #fff;
   z-index: 1;
+}
+.modal-guard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 14px;
+  font-size: 13px;
+}
+.modal-guard > span {
+  width: 100%;
 }
 .modal-header h2 {
   font-size: 18px;

@@ -428,6 +428,7 @@ export function AdminDashboard({
       </main>
       {modal && (
         <Modal
+          guard
           title="Пригласить организатора"
           onClose={() => {
             if (!busy) setModal(false);

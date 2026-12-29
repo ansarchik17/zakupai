@@ -376,3 +376,35 @@ test("окно, закрытое браузером во время сохран
     assert.equal(dialog.open, true);
   } finally { f.sqlite.close(); }
 });
+
+test("случайное касание рядом с формой не теряет введённое", async () => {
+  const f = await fixture();
+  try {
+    render(React.createElement(Dashboard, { initial: f.data, userName: "Тест", initialView: "products" }));
+    const user = userEvent.setup(), open = () => user.click(screen.getByRole("button", { name: "Добавить товар" })),
+      tap = (down: Element) => {
+        const dialog = screen.getByRole("dialog");
+        fireEvent.pointerDown(down, { clientX: 5, clientY: 5 });
+        fireEvent.click(dialog, { clientX: 5, clientY: 5 });
+      };
+    dom.window.HTMLElement.prototype.getBoundingClientRect = () => ({ left: 100, right: 500, top: 100, bottom: 500 }) as DOMRect;
+    await open();
+    tap(screen.getByRole("dialog"));
+    assert.equal(screen.queryByRole("dialog"), null);
+    await open();
+    const name = screen.getByLabelText("Название товара") as HTMLInputElement;
+    await user.type(name, "Куртка");
+    tap(name);
+    assert.equal(screen.queryByText(/не сохранятся/), null);
+    tap(screen.getByRole("dialog"));
+    assert.ok(screen.getByText(/не сохранятся/));
+    await user.click(screen.getByRole("button", { name: "Продолжить" }));
+    assert.equal(name.value, "Куртка");
+    tap(screen.getByRole("dialog"));
+    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    assert.equal(screen.queryByRole("dialog"), null);
+  } finally {
+    delete (dom.window.HTMLElement.prototype as Partial<HTMLElement>).getBoundingClientRect;
+    f.sqlite.close();
+  }
+});
