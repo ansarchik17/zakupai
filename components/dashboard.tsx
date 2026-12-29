@@ -315,9 +315,18 @@ export function Dashboard({
           .includes(query.toLowerCase())) &&
       (filter === "all" ||
         (filter === "ready" && o.status === "ready") ||
-        (filter === paymentStatus(o.paid, o.total) &&
-          o.status !== "cancelled")),
+        (o.status !== "cancelled" &&
+          // A partly paid order also waits for money, as in the summary.
+          (filter === "unpaid"
+            ? o.paid < o.total
+            : filter === paymentStatus(o.paid, o.total)))),
   );
+  // The summary counts all campaigns, so its links show all of them too.
+  const showAll = (value: string) => {
+    setFilter(value);
+    setQuery("");
+    setCampaign("");
+  };
   const selected = data.orders.find((o) => o.id === selectedId),
     rows = procurement(data.orders, campaign || undefined),
     openCampaign = data.campaigns.find((c) => collecting(c, now));
@@ -726,7 +735,7 @@ export function Dashboard({
                     </span>
                     <h2>Что дальше?</h2>
                     <p>Несколько действий, чтобы закупка двигалась.</p>
-                    <button onClick={() => setFilter("unpaid")}>
+                    <button onClick={() => showAll("unpaid")}>
                       <span className="todo-icon amber">
                         <Clock3 size={16} />
                       </span>
@@ -736,7 +745,7 @@ export function Dashboard({
                       </span>
                       <ChevronRight size={16} />
                     </button>
-                    <button onClick={() => setFilter("ready")}>
+                    <button onClick={() => showAll("ready")}>
                       <span className="todo-icon green">
                         <Package size={16} />
                       </span>

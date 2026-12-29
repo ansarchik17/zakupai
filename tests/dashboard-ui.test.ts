@@ -347,3 +347,21 @@ test("пропавшие из продажи товары корзины наз�
     assert.deepEqual([unavailable(JSON.stringify([good]), [product]), unavailable("", [product]), unavailable("{битый", [product])], [[], [], []]);
   } finally { f.sqlite.close(); }
 });
+
+test("подсказка «Проверить оплаты» открывает столько заказов, сколько обещает", async () => {
+  const f = await fixture();
+  try {
+    await f.repo.createOrder({ ...f.input, idempotencyKey: crypto.randomUUID() }, "ui-owner");
+    const paid = await f.repo.createOrder({ ...f.input, idempotencyKey: crypto.randomUUID() }, "ui-owner");
+    await f.repo.pay("ui-owner", f.created.id, { amount: 4000, idempotencyKey: crypto.randomUUID() });
+    await f.repo.pay("ui-owner", paid.id, { amount: 10000, idempotencyKey: crypto.randomUUID() });
+    render(React.createElement(Dashboard, { initial: await f.repo.dashboard("ui-owner"), userName: "Тест" }));
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Поиск заказов"), "ничего такого");
+    await user.click(screen.getByRole("button", { name: /Проверить оплаты\s*2 заказов ждут/ }));
+    assert.ok(screen.getByText(/Показано 2 из 3/));
+    assert.equal(screen.queryByText(`№${paid.number}`), null);
+    await user.click(screen.getByRole("button", { name: "Частично" }));
+    assert.ok(screen.getByText(/Показано 1 из 3/));
+  } finally { f.sqlite.close(); }
+});
