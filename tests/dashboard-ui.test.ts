@@ -408,3 +408,14 @@ test("случайное касание рядом с формой не теря
     f.sqlite.close();
   }
 });
+
+test("новому организатору подсказывают начать с закупки", async () => {
+  const { db, sqlite } = testDatabase(), repo = new Repository(db);
+  try {
+    await repo.createWorkspace("new", { name: "Новая группа" });
+    render(React.createElement(Dashboard, { initial: await repo.dashboard("new"), userName: "Тест", initialView: "products" }));
+    assert.equal((screen.getByRole("button", { name: "Добавить товар" }) as HTMLButtonElement).disabled, true);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Создать закупку" }));
+    assert.ok(screen.getByLabelText("Сбор заказов до"));
+  } finally { sqlite.close(); }
+});

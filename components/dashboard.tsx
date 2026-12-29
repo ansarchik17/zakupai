@@ -539,6 +539,30 @@ export function Dashboard({
               </button>
             </div>
           ) : null}
+          {!openCampaign && view !== "campaigns" && view !== "settings" ? (
+            <div className="start-hint" role="note">
+              <span>
+                {data.campaigns.length
+                  ? "Сейчас нет открытой закупки, поэтому товары и заказы не добавить. Создайте новую закупку или продлите прежнюю."
+                  : "Начните с закупки: укажите название и срок сбора. После этого можно добавлять товары и заказы."}
+              </span>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  changeView("campaigns");
+                  if (data.campaigns.length) return;
+                  setError("");
+                  setEditing(null);
+                  setNow(Date.now());
+                  setModal("campaign");
+                }}
+              >
+                {data.campaigns.length
+                  ? "Перейти к закупкам"
+                  : "Создать закупку"}
+              </Button>
+            </div>
+          ) : null}
           {view === "orders" ? (
             <>
               <section className="stats" aria-label="Сводка по заказам">

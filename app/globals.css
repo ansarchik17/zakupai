@@ -965,6 +965,22 @@ td small {
   margin-left: auto;
   flex-shrink: 0;
 }
+.start-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border: 1px solid #dce8dc;
+  border-radius: 10px;
+  background: #eef5ef;
+  color: #45584a;
+  font-size: 13px;
+}
+.start-hint > span {
+  flex: 1 1 240px;
+}
 .campaign-confirm {
   display: flex;
   flex-wrap: wrap;
