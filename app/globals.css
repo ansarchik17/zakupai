@@ -2275,6 +2275,134 @@ td small {
     padding: 0 15px 20px;
   }
 }
+/* Phones: nothing smaller than 12px, and controls a thumb can hit. */
+@media (max-width: 700px) {
+  .workspace-switch small,
+  .workspace-avatar,
+  .nav-count,
+  .sidebar-tip strong,
+  .sidebar-tip p,
+  .sidebar-tip button,
+  .profile strong,
+  .profile small,
+  .avatar,
+  .breadcrumb,
+  .topbar-right,
+  .demo-banner,
+  .stat-label,
+  .stat > small,
+  .count-label,
+  .filter-tabs button,
+  .search input,
+  .campaign-filter select,
+  th,
+  .row-link,
+  .customer-cell small,
+  .item-title,
+  td small,
+  .amount,
+  .date-cell,
+  .badge,
+  .payment-reported,
+  .table-footer,
+  .next-step > p,
+  .next-step > button > span:nth-child(2),
+  .next-step strong,
+  .mini-row strong,
+  .mini-row small,
+  .mini-row > span,
+  .mini-procurement > .text-link,
+  .quiet-note,
+  .app-footer,
+  .campaign-facts > span,
+  .catalog-info > small,
+  .catalog-info > p,
+  .catalog-actions .button,
+  .catalog-actions .text-link,
+  .field small,
+  .checkbox,
+  .info-banner,
+  .details-customer a,
+  .detail-item small,
+  .payment-form small,
+  .fulfillment > span,
+  .onboarding > small,
+  .or,
+  .welcome footer,
+  .shop-header > span:not(.brand),
+  .shop-product-info > small,
+  .shop-footer,
+  .cart-bar small,
+  .cart-item small,
+  .checkout-note,
+  .status-save-note,
+  .page-heading p,
+  .heading-actions .button,
+  .catalog-info p,
+  .field > span,
+  .detail-item,
+  .shop-product-info > p,
+  .shop-product-bottom .button,
+  .shop-deadline,
+  .cart-bar .button {
+    font-size: 12px;
+  }
+  .status-timeline > span {
+    flex: auto;
+    font-size: 11px;
+  }
+  .status-pay {
+    margin-top: 20px;
+  }
+  .demo-banner {
+    flex-wrap: wrap;
+  }
+  .demo-banner > span {
+    flex: 1 1 200px;
+  }
+  .details-customer > div {
+    flex: 1 1 160px;
+  }
+  .campaign-filter select {
+    max-width: 150px;
+  }
+  .admin-sidebar-bottom,
+  .admin-profile {
+    flex-wrap: wrap;
+  }
+  /* Smaller text makes iPhones zoom the page when a field is tapped. */
+  .field input,
+  .field select,
+  .field textarea,
+  .payment-form input,
+  .search input,
+  .campaign-filter select {
+    font-size: 16px;
+  }
+  .text-link,
+  .sidebar-tip button,
+  .row-link,
+  .filter-tabs button {
+    min-height: 40px;
+  }
+  .icon-button {
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+  }
+  .campaign-actions {
+    flex-wrap: wrap;
+  }
+  .catalog-actions {
+    gap: 4px;
+  }
+  form > .green-text {
+    margin-bottom: 14px;
+  }
+  .catalog-actions .button {
+    min-height: 40px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *:before,
