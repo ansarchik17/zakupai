@@ -685,3 +685,14 @@ test("оплату выданного заказа нельзя отменить
   await go("delivered", "ready");
   assert.equal((await f.repo.reversePayment("owner-a", order.id, payment.id)).paid, 0);
 });
+
+test("«Я оплатил» со старой страницы не помечает уже оплаченный заказ", async () => {
+  const f = await fixture(), order = await f.repo.createOrder(f.input()),
+    payment = await f.repo.pay("owner-a", order.id, { amount: 29000, idempotencyKey: crypto.randomUUID() }),
+    reported = async () => (await f.repo.publicOrder(order.token)).order.payment_reported;
+  await f.repo.reportPayment(order.token);
+  await f.repo.reversePayment("owner-a", order.id, payment.id);
+  assert.equal(await reported(), 0);
+  await f.repo.reportPayment(order.token);
+  assert.equal(await reported(), 1);
+});

@@ -542,8 +542,11 @@ export class Repository {
   async reportPayment(publicToken: string) {
     const { order } = await this.publicOrder(publicToken);
     if (order.status === "cancelled") throw new AppError("Заказ отменён", 409);
+    // The buyer's page can be older than the confirmation: nothing is owed then.
     await this.db
-      .prepare("UPDATE orders SET payment_reported=1 WHERE public_token=?")
+      .prepare(
+        "UPDATE orders SET payment_reported=1 WHERE public_token=? AND status!='cancelled' AND total>COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=orders.id AND reversed_at IS NULL),0)",
+      )
       .bind(publicToken)
       .run();
   }
