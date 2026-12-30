@@ -525,3 +525,12 @@ test("поиск товаров и покупателей не спотыкае�
   await user.type(screen.getByRole("textbox", { name: "Найти покупателя" }), "ннн");
   assert.ok(screen.getByText("Такого покупателя нет"));
 });
+
+test("кнопка «Назад» возвращает в прошлый раздел", async () => {
+  const f = await fixture(), user = userEvent.setup();
+  render(React.createElement(Dashboard, { initial: f.data, userName: "Организатор" }));
+  await user.click(screen.getByRole("button", { name: "Товары" }));
+  assert.equal(location.search, "?view=products");
+  act(() => history.back());
+  await screen.findByRole("heading", { name: /^Заказы/ });
+});

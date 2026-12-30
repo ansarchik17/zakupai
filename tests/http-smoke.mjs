@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { get } from "node:http";
 const base = process.env.ZAKUPAI_TEST_URL || "http://127.0.0.1:5173";
 if (!["127.0.0.1", "localhost"].includes(new URL(base).hostname))
   throw new Error("Тест предназначен только для локального демо");
@@ -174,6 +175,16 @@ await api("/api/checkout", {
 await api(`/api/products/${p.id}`, { method: "PATCH", auth: true, body: { ...edited, price: p.price } });
 await api(`/api/campaigns/${c.id}`, { method: "PATCH", auth: true, body: { name: c.name, supplier: c.supplier } });
 await api("/api/export", { status: 401 });
+// fetch() sets Sec-Fetch-Mode itself, so a page opening needs a plain request.
+const expired = await new Promise((resolve, reject) =>
+  get(
+    base + "/api/export",
+    { headers: { "Sec-Fetch-Mode": "navigate" } },
+    (response) => resolve(response.resume()),
+  ).on("error", reject),
+);
+assert.equal(expired.statusCode, 303);
+assert.ok(expired.headers.location.endsWith("/login"));
 const exported = await api("/api/export?type=procurement", { auth: true });
 assert.ok(exported.includes("Полностью оплачено"));
 console.log(

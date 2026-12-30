@@ -69,6 +69,10 @@ const subtitles: Record<string, string> = {
   customers: "Покупатели и история их заказов.",
   settings: "Условия вашей группы и способы получения.",
 };
+const knownView = (value?: string | null) =>
+  value && [...views.map((v) => v.id), "settings"].includes(value)
+    ? value
+    : "orders";
 type FormKind = "campaign" | "product" | "order" | "help" | "start" | null;
 type CreatedOrder = { id: string; token: string; number: string };
 export function Dashboard({
@@ -83,12 +87,7 @@ export function Dashboard({
   initialView?: string;
 }) {
   const [data, setData] = useState(initial),
-    [view, setView] = useState(() =>
-      initialView &&
-      [...views.map((v) => v.id), "settings"].includes(initialView)
-        ? initialView
-        : "orders",
-    ),
+    [view, setView] = useState(() => knownView(initialView)),
     [query, setQuery] = useState(""),
     [filter, setFilter] = useState("all"),
     [campaign, setCampaign] = useState(""),
@@ -172,13 +171,23 @@ export function Dashboard({
       setBusy(false);
     }
   };
-  const changeView = (value: string) => {
+  const showView = useCallback((value: string) => {
     setView(value);
     setQuery("");
     setFilter("all");
     setMenu(false);
-    history.replaceState({}, "", `/?view=${value}`);
+  }, []);
+  const changeView = (value: string) => {
+    if (value !== view) history.pushState({}, "", `/?view=${value}`);
+    showView(value);
   };
+  // The Back button returns to the previous section instead of leaving.
+  useEffect(() => {
+    const back = () =>
+      showView(knownView(new URLSearchParams(location.search).get("view")));
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, [showView]);
   const closeModal = () => {
     if (!busy) {
       setModal(null);
