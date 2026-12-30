@@ -772,7 +772,13 @@ export function Customers({
         </table>
       </div>
       {!customers.length ? (
-        <Empty title="Покупатели появятся после первых заказов" />
+        <Empty
+          title={
+            grouped.size
+              ? "Такого покупателя нет"
+              : "Покупатели появятся после первых заказов"
+          }
+        />
       ) : null}
     </section>
   );

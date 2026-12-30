@@ -340,6 +340,9 @@ export function Dashboard({
   const selling = (p: Product) =>
     Boolean(p.active) &&
     data.campaigns.some((c) => c.id === p.campaign_id && collecting(c, now));
+  const foundProducts = data.products.filter((p) =>
+    p.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   const selected = data.orders.find((o) => o.id === selectedId),
     rows = procurement(data.orders, campaign || undefined),
     openCampaign = data.campaigns.find((c) => collecting(c, now));
@@ -1016,11 +1019,7 @@ export function Dashboard({
                 </label>
               </div>
               <div className="product-grid">
-                {data.products
-                  .filter((p) =>
-                    p.name.toLowerCase().includes(query.toLowerCase()),
-                  )
-                  .map((p) => (
+                {foundProducts.map((p) => (
                     <section
                       className={`catalog-card ${!p.active ? "inactive" : ""}`}
                       key={p.id}
@@ -1094,6 +1093,10 @@ export function Dashboard({
               {!data.products.length ? (
                 <Empty title="Добавьте первый товар">
                   <p>Покупатель сможет выбрать его по ссылке на закупку.</p>
+                </Empty>
+              ) : !foundProducts.length ? (
+                <Empty title="Такого товара нет">
+                  <p>Проверьте название в поиске.</p>
                 </Empty>
               ) : null}
             </>

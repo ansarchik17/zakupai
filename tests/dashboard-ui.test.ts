@@ -512,3 +512,16 @@ test("пустой поиск организаторов объясняется,
 test("инициалы не ломаются на эмодзи и лишних пробелах", () => {
   assert.deepEqual(["🌸 Айгуль", "Мария  Ли", "Анна", "🌸"].map(initials), ["А", "МЛ", "А", "•"]);
 });
+
+test("поиск товаров и покупателей не спотыкается о пробел и объясняет пустой результат", async () => {
+  const f = await fixture(), user = userEvent.setup();
+  render(React.createElement(Dashboard, { initial: f.data, userName: "Организатор", initialView: "products" }));
+  const search = screen.getByRole("textbox", { name: "Поиск товаров" });
+  await user.type(search, "товар ");
+  assert.ok(screen.getByRole("heading", { name: "Тестовый товар" }));
+  await user.type(search, "ннн");
+  assert.ok(screen.getByText("Такого товара нет"));
+  await user.click(screen.getByRole("button", { name: "Покупатели" }));
+  await user.type(screen.getByRole("textbox", { name: "Найти покупателя" }), "ннн");
+  assert.ok(screen.getByText("Такого покупателя нет"));
+});
