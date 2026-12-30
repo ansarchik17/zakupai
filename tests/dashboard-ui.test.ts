@@ -491,3 +491,10 @@ test("список организаторов обновляется при во
   fireEvent.focus(window);
   await screen.findByText("Мария");
 });
+
+test("истёкший вход администратора предлагает войти снова", async () => {
+  globalThis.fetch = (async () => json({ error: "Войдите в аккаунт" }, 401)) as typeof fetch;
+  render(React.createElement(AdminDashboard, adminProps()));
+  fireEvent.focus(window);
+  assert.equal((await screen.findByRole("link", { name: "Войти снова" })).getAttribute("href"), "/login");
+});

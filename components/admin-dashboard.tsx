@@ -20,6 +20,7 @@ import {
   Field,
   Logo,
   Modal,
+  RequestError,
   dateText,
   request,
 } from "./primitives";
@@ -49,6 +50,7 @@ export function AdminDashboard({
     [passwordOpen, setPasswordOpen] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
+    [expired, setExpired] = useState(false),
     [notice, setNotice] = useState(""),
     [disabling, setDisabling] = useState<{ id: string; name: string } | null>(
       null,
@@ -63,25 +65,30 @@ export function AdminDashboard({
     );
   // An answer requested before a newer change must not bring back old data.
   const generation = useRef(0);
+  const noteExpired = useCallback((e: unknown) => {
+    if (!(e instanceof RequestError) || e.status !== 401) return;
+    setExpired(true);
+  }, []);
   const refresh = useCallback(async () => {
     const mine = ++generation.current;
     const result = await request<AdminOverview>("/api/admin");
     if (mine !== generation.current) return;
     setData(result);
+    setExpired(false);
     setClock(Date.now());
   }, []);
   useEffect(() => {
     if (busy) return;
-    const update = () => {
-      if (!document.hidden) void refresh().catch(() => {});
-    };
-    const timer = setInterval(update, 30000);
+    const update = () => void refresh().catch(noteExpired);
+    const timer = setInterval(() => {
+      if (!document.hidden) update();
+    }, 30000);
     window.addEventListener("focus", update);
     return () => {
       clearInterval(timer);
       window.removeEventListener("focus", update);
     };
-  }, [busy, refresh]);
+  }, [busy, refresh, noteExpired]);
   const run = async (action: () => Promise<unknown>) => {
     ++generation.current;
     setBusy(true);
@@ -91,6 +98,7 @@ export function AdminDashboard({
       await action();
       await refresh();
     } catch (e) {
+      noteExpired(e);
       setError(
         e instanceof Error ? e.message : "Не удалось выполнить действие",
       );
@@ -245,7 +253,15 @@ export function AdminDashboard({
               </Button>
             </div>
           )}
-          {error && (
+          {expired && (
+            <div className="error-banner" role="status">
+              Вход истёк. На экране старые данные, изменения не сохранятся.
+              <a className="button secondary" href="/login">
+                Войти снова
+              </a>
+            </div>
+          )}
+          {error && !expired && (
             <div className="error-banner" role="alert">
               {error}
               <button
