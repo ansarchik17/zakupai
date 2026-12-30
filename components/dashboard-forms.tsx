@@ -18,12 +18,12 @@ import type { Campaign, DashboardData, Order, Product } from "@/lib/domain";
 import { OrderCustomerLink } from "./order-customer-link";
 
 export const initials = (name: string) =>
-  name
-    .split(" ")
+  // Letters and digits only: half of an emoji would show as a broken sign.
+  (name.match(/[\p{L}\p{N}]+/gu) ?? [])
     .slice(0, 2)
-    .map((s) => s[0])
+    .map((word) => [...word][0])
     .join("")
-    .toUpperCase();
+    .toUpperCase() || "•";
 export function localDateTime(value: number) {
   const d = new Date(value);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000)

@@ -21,7 +21,7 @@ mkdirSync("work", { recursive: true });
 const directory = mkdtempSync(resolve("work/component-tests-"));
 const outfile = resolve(directory, "components.mjs");
 await build({
-  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {AdminDashboard} from "./components/admin-dashboard"; export {OrderStatus} from "./components/order-status"; export {deadlineText} from "./components/primitives"; export {restoreCart, unavailable, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
+  stdin: { contents: 'export {OrderDetails, initials} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {AdminDashboard} from "./components/admin-dashboard"; export {OrderStatus} from "./components/order-status"; export {deadlineText} from "./components/primitives"; export {restoreCart, unavailable, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
   outfile, bundle: true, packages: "external", platform: "node", format: "esm", jsx: "automatic",
   plugins: [{ name: "test-navigation", setup(build) {
     build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "test" }));
@@ -30,7 +30,7 @@ await build({
     build.onLoad({ filter: /.*/, namespace: "test" }, () => ({ contents: "export const useRouter=()=>({replace(){},refresh(){}});" }));
   } }],
 });
-const { AdminDashboard, deadlineText, OrderStatus, OrderDetails, Dashboard, restoreCart, unavailable, orderKey } = await import(pathToFileURL(outfile).href);
+const { AdminDashboard, deadlineText, OrderStatus, OrderDetails, initials, Dashboard, restoreCart, unavailable, orderKey } = await import(pathToFileURL(outfile).href);
 const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); globalThis.fetch = originalFetch; history.replaceState({}, "", "/"); });
 after(() => { dom.window.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -507,4 +507,8 @@ test("пустой поиск организаторов объясняется,
   assert.ok(screen.getByText("o@example.test"));
   await user.type(search, "ннн");
   assert.ok(screen.getByText("Никого не нашли"));
+});
+
+test("инициалы не ломаются на эмодзи и лишних пробелах", () => {
+  assert.deepEqual(["🌸 Айгуль", "Мария  Ли", "Анна", "🌸"].map(initials), ["А", "МЛ", "А", "•"]);
 });

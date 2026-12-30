@@ -414,7 +414,7 @@ export function Dashboard({
             </a>
           )}
           <div className="profile">
-            <span className="avatar">{userName.slice(0, 1).toUpperCase()}</span>
+            <span className="avatar">{initials(userName).slice(0, 1)}</span>
             <div>
               <strong>{userName}</strong>
               <small>
