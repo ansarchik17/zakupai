@@ -2413,6 +2413,49 @@ td small {
     min-height: 40px;
   }
 }
+/* Wide tables become a list of cards: nothing hides behind the edge. */
+@media (max-width: 760px) {
+  .card-table {
+    min-width: 0;
+  }
+  .card-table,
+  .card-table tbody,
+  .card-table tr {
+    display: block;
+  }
+  .card-table thead {
+    display: none;
+  }
+  .card-table tbody tr {
+    padding: 14px 16px;
+    border-bottom: 1px solid #eff2ee;
+    white-space: normal;
+  }
+  .card-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .card-table tbody td {
+    display: block;
+    padding: 4px 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .card-table tbody td[data-label] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    text-align: right;
+  }
+  .card-table td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--muted);
+  }
+  .card-table td:empty {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *:before,
@@ -2678,8 +2721,10 @@ td small {
 .admin-content > .error-banner {
   margin-bottom: 20px;
 }
-.admin-table {
-  min-width: 820px;
+@media (min-width: 761px) {
+  .admin-table {
+    min-width: 820px;
+  }
 }
 .admin-table td > strong,
 .admin-table td > small {

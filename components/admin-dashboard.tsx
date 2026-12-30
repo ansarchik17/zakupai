@@ -266,7 +266,7 @@ export function AdminDashboard({
             {view === "organizers" ? (
               organizers.length ? (
                 <div className="table-scroll">
-                  <table className="admin-table">
+                  <table className="admin-table card-table">
                     <thead>
                       <tr>
                         <th>Организатор</th>
@@ -290,18 +290,18 @@ export function AdminDashboard({
                               <strong>{u.name}</strong>
                               <small>{u.email}</small>
                             </td>
-                            <td>{u.workspace_name || "Ещё не создано"}</td>
-                            <td>
+                            <td data-label="Рабочее пространство">{u.workspace_name || "Ещё не создано"}</td>
+                            <td data-label="Закупки / заказы">
                               {u.campaigns} / {u.orders}
                             </td>
-                            <td>
+                            <td data-label="Доступ">
                               <span
                                 className={`badge ${u.status === "active" ? "paid" : "neutral"}`}
                               >
                                 {u.status === "active" ? "Активен" : "Отключён"}
                               </span>
                             </td>
-                            <td>
+                            <td data-label="Последний вход">
                               {u.last_login_at
                                 ? dateText(u.last_login_at)
                                 : "Ещё не входил"}
@@ -373,7 +373,7 @@ export function AdminDashboard({
               )
             ) : data.invitations.length ? (
               <div className="table-scroll">
-                <table className="admin-table">
+                <table className="admin-table card-table">
                   <thead>
                     <tr>
                       <th>Кому</th>
@@ -402,8 +402,8 @@ export function AdminDashboard({
                               <strong>{i.name}</strong>
                               <small>{i.email}</small>
                             </td>
-                            <td>{i.workspace_name}</td>
-                            <td>
+                            <td data-label="Группа">{i.workspace_name}</td>
+                            <td data-label="Состояние">
                               <span
                                 className={`badge ${i.accepted_at ? "paid" : active ? "partial" : "neutral"}`}
                               >
@@ -416,14 +416,14 @@ export function AdminDashboard({
                                       : "Истекло"}
                               </span>
                             </td>
-                            <td>
+                            <td data-label="Письмо">
                               {i.delivery_status === "sent"
                                 ? "Отправлено"
                                 : i.delivery_status === "failed"
                                   ? "Ошибка отправки"
                                   : "Не отправлялось"}
                             </td>
-                            <td>
+                            <td data-label="Срок ссылки">
                               {new Date(i.expires_at).toLocaleString("ru-KZ", {
                                 timeZone: "Asia/Almaty",
                                 day: "numeric",
