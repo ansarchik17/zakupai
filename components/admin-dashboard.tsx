@@ -26,7 +26,12 @@ import {
 import type { MailSetup } from "@/lib/mail";
 import { LogoutButton, PasswordForm } from "./auth-forms";
 
-type LinkResult = { url: string; expiresAt: string; delivery: string };
+type LinkResult = {
+  url: string;
+  expiresAt: string;
+  delivery: string;
+  problem?: string;
+};
 export function AdminDashboard({
   initial,
   userName,
@@ -547,7 +552,14 @@ export function AdminDashboard({
         </Modal>
       )}
       {link && (
-        <Modal title="Приглашение готово" onClose={() => setLink(null)}>
+        <Modal
+          title={
+            link.delivery === "failed"
+              ? "Письмо не отправилось"
+              : "Приглашение готово"
+          }
+          onClose={() => setLink(null)}
+        >
           <div className="modal-form">
             <div
               className={
@@ -556,9 +568,7 @@ export function AdminDashboard({
             >
               {link.delivery === "sent"
                 ? "Письмо отправлено. Ссылку также можно скопировать."
-                : link.delivery === "failed"
-                  ? "Письмо не отправилось. Передайте эту ссылку организатору вручную."
-                  : "Передайте эту персональную ссылку владельцу аккаунта."}
+                : `${link.problem || "Не удалось отправить письмо."} Код для создания кабинета тоже приходит по почте, поэтому сначала исправьте отправку. После этого передайте ссылку организатору или пригласите его ещё раз.`}
             </div>
             <Field label="Одноразовая ссылка">
               <textarea

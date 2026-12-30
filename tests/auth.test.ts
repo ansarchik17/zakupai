@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { AuthRepository } from "../lib/auth-repository.ts";
 import { hashPassword, tokenHash, validCodeSecret, verifyPassword } from "../lib/auth-crypto.ts";
+import { AppError } from "../lib/domain.ts";
 import { Repository } from "../lib/repository.ts";
 import { testDatabase } from "./helpers/database.ts";
 
@@ -544,4 +545,17 @@ test("ключ кодов подтверждения принимается с �
   assert.equal(validCodeSecret(` ${key}\n`), key);
   for (const wrong of [undefined, "", key.slice(1), "z".repeat(64)])
     assert.equal(validCodeSecret(wrong), null);
+});
+
+test("администратор видит, почему письмо восстановления не ушло", async () => {
+  const f = await fixture(),
+    link = await f.invite(),
+    account = await verifiedAccept(f.auth, link.token, { password: password + "x" }, "test"),
+    organizer = (await f.auth.session(account.token))!;
+  await assert.rejects(
+    f.auth.sendPasswordReset(f.admin.user.id, organizer.id, async () => {
+      throw new AppError("Почта не приняла пароль.", 503);
+    }),
+    /не ушло\. Почта не приняла пароль/,
+  );
 });

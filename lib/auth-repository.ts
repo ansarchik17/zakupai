@@ -616,11 +616,14 @@ export class AuthRepository {
       // The delivery adapter receives the token; administrators never receive it.
       await deliver({ email: user.email, name: user.name, token: link.token });
       await this.delivery(link.id, "sent");
-    } catch {
+    } catch (e) {
       await this.revoke(admin, link.id);
       await this.delivery(link.id, "failed");
       throw new AppError(
-        "Не удалось отправить письмо восстановления. Повторите отправку позже.",
+        // Only administrators see this, so the reason helps and leaks nothing.
+        e instanceof AppError
+          ? `Письмо восстановления не ушло. ${e.message}`
+          : "Не удалось отправить письмо восстановления. Повторите отправку позже.",
         502,
       );
     }

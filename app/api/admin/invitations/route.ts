@@ -11,15 +11,14 @@ export const POST = api(async (request) => {
   if (setup !== "ready") throw new AppError(setupProblem(setup), 503);
   const link = await authRepository().invite(admin.id, input),
     url = accessLinkUrl(request, link.token);
-  let delivery: "sent" | "not_sent" | "failed" = "not_sent";
-  {
-    try {
-      await sendAccessLink(link.email, link.name, url);
-      delivery = "sent";
-    } catch {
-      delivery = "failed";
-    }
-    await authRepository().delivery(link.id, delivery);
+  let delivery: "sent" | "failed" = "sent",
+    problem: string | undefined;
+  try {
+    await sendAccessLink(link.email, link.name, url);
+  } catch (e) {
+    delivery = "failed";
+    problem = e instanceof AppError ? e.message : undefined;
   }
-  return { url, expiresAt: link.expiresAt, delivery };
+  await authRepository().delivery(link.id, delivery);
+  return { url, expiresAt: link.expiresAt, delivery, problem };
 });
