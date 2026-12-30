@@ -177,6 +177,17 @@ export const previousStatus: Record<string, string> = {
 export const money = (amount: number) =>
   new Intl.NumberFormat("ru-KZ", { maximumFractionDigits: 0 }).format(amount) +
   " ₸";
+const russian = new Intl.PluralRules("ru");
+/** "1 заказ", "2 заказа", "5 заказов": the number and the matching words. */
+export function plural(
+  count: number,
+  one: string,
+  few: string,
+  many: string,
+) {
+  const form = russian.select(count);
+  return `${count} ${form === "one" ? one : form === "few" ? few : many}`;
+}
 export function paymentStatus(paid: number, total: number) {
   return paid >= total ? "paid" : paid > 0 ? "partial" : "unpaid";
 }
@@ -185,6 +196,11 @@ export const paymentLabels: Record<string, string> = {
   partial: "Частичная оплата",
   unpaid: "Ожидает оплату",
 };
+/**
+ * Spreadsheets turn sizes like "7-8" and "5/6" into dates and an order number
+ * like "12E45678" into a power of ten. The ="…" form keeps them as written.
+ */
+const misread = /^(\d{1,4}([-/.]\d{1,4}){1,2}|\d+e\d+|0\d+)$/i;
 export function csv(rows: (string | number)[][]) {
   return (
     "\uFEFF" +
@@ -195,6 +211,8 @@ export function csv(rows: (string | number)[][]) {
             let s = String(value);
             if (typeof value === "string" && /^[\s]*[=+\-@]/.test(s))
               s = "'" + s;
+            else if (typeof value === "string" && misread.test(s))
+              s = `="${s}"`;
             return '"' + s.replaceAll('"', '""') + '"';
           })
           .join(";"),

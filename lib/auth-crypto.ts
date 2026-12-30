@@ -19,6 +19,12 @@ export function randomEmailCode() {
   return String(bytes[0] % 1000000).padStart(6, "0");
 }
 
+/** The key that signs email codes, or null when it is missing or mistyped. */
+export function validCodeSecret(secret: string | undefined) {
+  const value = secret?.trim() ?? "";
+  return /^[a-f0-9]{64}$/i.test(value) ? value : null;
+}
+
 async function emailCodeKey(secret: string) {
   return crypto.subtle.importKey(
     "raw",

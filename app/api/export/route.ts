@@ -1,3 +1,4 @@
+import { currentUser } from "@/lib/auth";
 import { api, owner, repository } from "@/lib/server";
 import {
   csv,
@@ -5,6 +6,12 @@ import {
   procurement,
 } from "@/lib/domain";
 export const GET = api(async (request) => {
+  // The button is a link, so without this the error text would open as a page.
+  if (
+    request.headers.get("sec-fetch-mode") === "navigate" &&
+    !(await currentUser())
+  )
+    return new Response(null, { status: 303, headers: { Location: "/login" } });
   const data = await repository().dashboard(await owner());
   if (!data)
     return Response.json(

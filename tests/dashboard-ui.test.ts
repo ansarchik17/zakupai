@@ -21,14 +21,16 @@ mkdirSync("work", { recursive: true });
 const directory = mkdtempSync(resolve("work/component-tests-"));
 const outfile = resolve(directory, "components.mjs");
 await build({
-  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {OrderStatus} from "./components/order-status"; export {deadlineText} from "./components/primitives"; export {restoreCart, unavailable, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
+  stdin: { contents: 'export {OrderDetails, initials} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {AdminDashboard} from "./components/admin-dashboard"; export {OrderStatus} from "./components/order-status"; export {deadlineText} from "./components/primitives"; export {restoreCart, unavailable, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
   outfile, bundle: true, packages: "external", platform: "node", format: "esm", jsx: "automatic",
   plugins: [{ name: "test-navigation", setup(build) {
     build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "test" }));
+    build.onResolve({ filter: /^next\/link$/ }, () => ({ path: "link", namespace: "test-link" }));
+    build.onLoad({ filter: /.*/, namespace: "test-link" }, () => ({ contents: 'export default "a";' }));
     build.onLoad({ filter: /.*/, namespace: "test" }, () => ({ contents: "export const useRouter=()=>({replace(){},refresh(){}});" }));
   } }],
 });
-const { deadlineText, OrderStatus, OrderDetails, Dashboard, restoreCart, unavailable, orderKey } = await import(pathToFileURL(outfile).href);
+const { AdminDashboard, deadlineText, OrderStatus, OrderDetails, initials, Dashboard, restoreCart, unavailable, orderKey } = await import(pathToFileURL(outfile).href);
 const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); globalThis.fetch = originalFetch; history.replaceState({}, "", "/"); });
 after(() => { dom.window.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -43,6 +45,10 @@ async function fixture() {
   return { repo, sqlite, created, input, data: (await repo.dashboard("ui-owner"))! };
 }
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+function adminProps(status = "active") {
+  const user = { id: "u1", email: "o@example.test", name: "Айгуль", role: "organizer", status, created_at: "2026-12-01T00:00:00.000Z", last_login_at: null, workspace_name: "Группа", campaigns: 1, orders: 2 };
+  return { initial: { users: [user], invitations: [] }, userName: "Админ", mailSetup: "ready" };
+}
 async function enterPayment(user: ReturnType<typeof userEvent.setup>, amount: number) {
   const input = screen.getByRole("spinbutton", { name: "Сумма поступившей оплаты" });
   await user.clear(input);
@@ -358,7 +364,7 @@ test("подсказка «Проверить оплаты» открывает 
     render(React.createElement(Dashboard, { initial: await f.repo.dashboard("ui-owner"), userName: "Тест" }));
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Поиск заказов"), "ничего такого");
-    await user.click(screen.getByRole("button", { name: /Проверить оплаты\s*2 заказов ждут/ }));
+    await user.click(screen.getByRole("button", { name: /Проверить оплаты\s*2 заказа ждут/ }));
     assert.ok(screen.getByText(/Показано 2 из 3/));
     assert.equal(screen.queryByText(`№${paid.number}`), null);
     await user.click(screen.getByRole("button", { name: "Частично" }));
@@ -445,4 +451,86 @@ test("в отменённом заказе покупателя не прося�
     assert.equal(screen.queryByText("Осталось оплатить"), null);
     assert.equal(screen.queryByRole("button", { name: "Я оплатил" }), null);
   } finally { f.sqlite.close(); }
+});
+
+test("организатора отключают только после подтверждения", async () => {
+  const sent: unknown[] = [], user = userEvent.setup();
+  let status = "active";
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    if (init?.method === "PATCH") {
+      const body = JSON.parse(String(init.body));
+      sent.push(body);
+      status = body.active ? "active" : "disabled";
+      return json({ ok: true });
+    }
+    return json(adminProps(status).initial);
+  }) as typeof fetch;
+  render(React.createElement(AdminDashboard, adminProps()));
+  await user.click(screen.getByRole("button", { name: "Отключить" }));
+  await user.click(screen.getByRole("button", { name: "Не отключать" }));
+  assert.deepEqual(sent, []);
+  await user.click(screen.getByRole("button", { name: "Отключить" }));
+  await user.click(screen.getByRole("button", { name: "Да, отключить" }));
+  await user.click(await screen.findByRole("button", { name: "Включить" }));
+  await screen.findByRole("button", { name: "Отключить" });
+  assert.deepEqual(sent, [{ active: false }, { active: true }]);
+});
+
+test("администратор без своего пространства может вернуться в админку и выйти", () => {
+  render(React.createElement(Dashboard, { initial: null, userName: "Админ", userRole: "admin" }));
+  assert.equal(screen.getByRole("link", { name: "Администрирование" }).getAttribute("href"), "/admin");
+  assert.ok(screen.getByRole("button", { name: "Выйти из аккаунта" }));
+});
+
+test("список организаторов обновляется при возвращении на страницу", async () => {
+  const fresh = adminProps().initial;
+  fresh.users.push({ ...fresh.users[0], id: "u2", name: "Мария", email: "m@example.test" });
+  globalThis.fetch = (async () => json(fresh)) as typeof fetch;
+  render(React.createElement(AdminDashboard, adminProps()));
+  assert.equal(screen.queryByText("Мария"), null);
+  fireEvent.focus(window);
+  await screen.findByText("Мария");
+});
+
+test("истёкший вход администратора предлагает войти снова", async () => {
+  globalThis.fetch = (async () => json({ error: "Войдите в аккаунт" }, 401)) as typeof fetch;
+  render(React.createElement(AdminDashboard, adminProps()));
+  fireEvent.focus(window);
+  assert.equal((await screen.findByRole("link", { name: "Войти снова" })).getAttribute("href"), "/login");
+});
+
+test("пустой поиск организаторов объясняется, пробел по краям не мешает", async () => {
+  const user = userEvent.setup();
+  render(React.createElement(AdminDashboard, adminProps()));
+  const search = screen.getByRole("textbox", { name: "Поиск по имени или email" });
+  await user.type(search, " айгуль ");
+  assert.ok(screen.getByText("o@example.test"));
+  await user.type(search, "ннн");
+  assert.ok(screen.getByText("Никого не нашли"));
+});
+
+test("инициалы не ломаются на эмодзи и лишних пробелах", () => {
+  assert.deepEqual(["🌸 Айгуль", "Мария  Ли", "Анна", "🌸"].map(initials), ["А", "МЛ", "А", "•"]);
+});
+
+test("поиск товаров и покупателей не спотыкается о пробел и объясняет пустой результат", async () => {
+  const f = await fixture(), user = userEvent.setup();
+  render(React.createElement(Dashboard, { initial: f.data, userName: "Организатор", initialView: "products" }));
+  const search = screen.getByRole("textbox", { name: "Поиск товаров" });
+  await user.type(search, "товар ");
+  assert.ok(screen.getByRole("heading", { name: "Тестовый товар" }));
+  await user.type(search, "ннн");
+  assert.ok(screen.getByText("Такого товара нет"));
+  await user.click(screen.getByRole("button", { name: "Покупатели" }));
+  await user.type(screen.getByRole("textbox", { name: "Найти покупателя" }), "ннн");
+  assert.ok(screen.getByText("Такого покупателя нет"));
+});
+
+test("кнопка «Назад» возвращает в прошлый раздел", async () => {
+  const f = await fixture(), user = userEvent.setup();
+  render(React.createElement(Dashboard, { initial: f.data, userName: "Организатор" }));
+  await user.click(screen.getByRole("button", { name: "Товары" }));
+  assert.equal(location.search, "?view=products");
+  act(() => history.back());
+  await screen.findByRole("heading", { name: /^Заказы/ });
 });

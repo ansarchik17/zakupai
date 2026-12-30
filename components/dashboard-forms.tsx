@@ -18,12 +18,12 @@ import type { Campaign, DashboardData, Order, Product } from "@/lib/domain";
 import { OrderCustomerLink } from "./order-customer-link";
 
 export const initials = (name: string) =>
-  name
-    .split(" ")
+  // Letters and digits only: half of an emoji would show as a broken sign.
+  (name.match(/[\p{L}\p{N}]+/gu) ?? [])
     .slice(0, 2)
-    .map((s) => s[0])
+    .map((word) => [...word][0])
     .join("")
-    .toUpperCase();
+    .toUpperCase() || "•";
 export function localDateTime(value: number) {
   const d = new Date(value);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
@@ -495,7 +495,7 @@ export function OrderDetails({
                 <span>
                   {money(p.amount)} · {dateText(p.created_at)}
                 </span>
-                {reversing === p.id ? (
+                {reversing === p.id && order.status !== "delivered" ? (
                   <div className="payment-confirm">
                     <small>
                       Отменить эту оплату? Сумма вернётся в остаток. Деньги
@@ -523,7 +523,7 @@ export function OrderDetails({
                       Оставить
                     </Button>
                   </div>
-                ) : (
+                ) : order.status === "delivered" ? null : (
                   <button
                     type="button"
                     className="text-link"
@@ -536,6 +536,13 @@ export function OrderDetails({
                 )}
               </div>
             ))}
+            {order.status === "delivered" ? (
+              <small className="muted">
+                {campaignCompleted
+                  ? "Заказ выдан, закупка завершена: оплата больше не меняется."
+                  : "Заказ выдан. Чтобы отменить оплату, сначала верните его в состояние «К выдаче» внизу."}
+              </small>
+            ) : null}
           </div>
         ) : null}
         {order.payment_reported && order.paid < order.total ? (
@@ -728,7 +735,7 @@ export function Customers({
         </label>
       </div>
       <div className="table-scroll">
-        <table>
+        <table className="card-table">
           <thead>
             <tr>
               <th>Покупатель</th>
@@ -747,10 +754,10 @@ export function Customers({
                     <strong>{c.name}</strong>
                   </div>
                 </td>
-                <td>+{c.phone}</td>
-                <td>{c.orders.length}</td>
-                <td>{money(c.orders.reduce((s, o) => s + o.paid, 0))}</td>
-                <td>
+                <td data-label="Телефон">+{c.phone}</td>
+                <td data-label="Заказов">{c.orders.length}</td>
+                <td data-label="Оплачено">{money(c.orders.reduce((s, o) => s + o.paid, 0))}</td>
+                <td data-label="Последний заказ">
                   <button
                     className="text-link"
                     onClick={() => onSelect(c.orders[0])}
@@ -765,7 +772,13 @@ export function Customers({
         </table>
       </div>
       {!customers.length ? (
-        <Empty title="Покупатели появятся после первых заказов" />
+        <Empty
+          title={
+            grouped.size
+              ? "Такого покупателя нет"
+              : "Покупатели появятся после первых заказов"
+          }
+        />
       ) : null}
     </section>
   );

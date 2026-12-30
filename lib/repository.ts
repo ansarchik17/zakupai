@@ -542,8 +542,11 @@ export class Repository {
   async reportPayment(publicToken: string) {
     const { order } = await this.publicOrder(publicToken);
     if (order.status === "cancelled") throw new AppError("Заказ отменён", 409);
+    // The buyer's page can be older than the confirmation: nothing is owed then.
     await this.db
-      .prepare("UPDATE orders SET payment_reported=1 WHERE public_token=?")
+      .prepare(
+        "UPDATE orders SET payment_reported=1 WHERE public_token=? AND status!='cancelled' AND total>COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=orders.id AND reversed_at IS NULL),0)",
+      )
       .bind(publicToken)
       .run();
   }
@@ -657,18 +660,31 @@ export class Repository {
     const w = await this.requireWorkspace(owner);
     const payment = await this.db
       .prepare(
-        "SELECT p.amount,p.reversed_at,o.number FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.id=? AND p.order_id=? AND o.workspace_id=?",
+        "SELECT p.amount,p.reversed_at,o.number,o.status FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.id=? AND p.order_id=? AND o.workspace_id=?",
       )
       .bind(paymentId, orderId, w.id)
-      .first<{ amount: number; reversed_at: string | null; number: string }>();
+      .first<{
+        amount: number;
+        reversed_at: string | null;
+        number: string;
+        status: string;
+      }>();
     if (!payment) throw new AppError("Оплата не найдена", 404);
+    const handedOver = () =>
+      new AppError(
+        "Заказ уже выдан. Чтобы отменить оплату, сначала верните его в состояние «К выдаче».",
+        409,
+      );
+    // A delivered order is always fully paid, as when it was handed over.
+    if (!payment.reversed_at && payment.status === "delivered")
+      throw handedOver();
     const time = now();
     // Repeating the request is harmless: only the first one writes history.
-    if (!payment.reversed_at)
+    if (!payment.reversed_at) {
       await this.db.batch([
         this.db
           .prepare(
-            "UPDATE payments SET reversed_at=? WHERE id=? AND reversed_at IS NULL",
+            "UPDATE payments SET reversed_at=? WHERE id=? AND reversed_at IS NULL AND NOT EXISTS (SELECT 1 FROM orders WHERE id=payments.order_id AND status='delivered')",
           )
           .bind(time, paymentId),
         this.db
@@ -684,6 +700,13 @@ export class Repository {
             time,
           ),
       ]);
+      const saved = await this.db
+        .prepare("SELECT reversed_at FROM payments WHERE id=?")
+        .bind(paymentId)
+        .first<{ reversed_at: string | null }>();
+      // Handed over by another tab between the check and the change.
+      if (!saved?.reversed_at) throw handedOver();
+    }
     const balance = await this.db
       .prepare(
         "SELECT COALESCE(SUM(amount),0) AS paid FROM payments WHERE order_id=? AND reversed_at IS NULL",

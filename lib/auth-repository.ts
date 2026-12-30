@@ -9,6 +9,7 @@ import {
   tokenHash,
   verifyPassword,
   randomEmailCode,
+  validCodeSecret,
   emailCodeHash,
   verifyEmailCode,
 } from "./auth-crypto.ts";
@@ -73,12 +74,13 @@ export class AuthRepository {
   }
 
   private codeSecret() {
-    if (!this.emailSecret || !/^[a-f0-9]{64}$/i.test(this.emailSecret))
+    const secret = validCodeSecret(this.emailSecret);
+    if (!secret)
       throw new AppError(
         "Подтверждение email пока не настроено. Обратитесь к администратору.",
         503,
       );
-    return this.emailSecret;
+    return secret;
   }
 
   async bootstrap(config: {
@@ -614,11 +616,14 @@ export class AuthRepository {
       // The delivery adapter receives the token; administrators never receive it.
       await deliver({ email: user.email, name: user.name, token: link.token });
       await this.delivery(link.id, "sent");
-    } catch {
+    } catch (e) {
       await this.revoke(admin, link.id);
       await this.delivery(link.id, "failed");
       throw new AppError(
-        "Не удалось отправить письмо восстановления. Повторите отправку позже.",
+        // Only administrators see this, so the reason helps and leaks nothing.
+        e instanceof AppError
+          ? `Письмо восстановления не ушло. ${e.message}`
+          : "Не удалось отправить письмо восстановления. Повторите отправку позже.",
         502,
       );
     }

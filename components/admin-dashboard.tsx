@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -20,21 +20,29 @@ import {
   Field,
   Logo,
   Modal,
+  RequestError,
   dateText,
   request,
 } from "./primitives";
+import type { MailSetup } from "@/lib/mail";
 import { LogoutButton, PasswordForm } from "./auth-forms";
 
-type LinkResult = { url: string; expiresAt: string; delivery: string };
+type LinkResult = {
+  url: string;
+  expiresAt: string;
+  delivery: string;
+  problem?: string;
+};
 export function AdminDashboard({
   initial,
   userName,
-  mailConfigured,
+  mailSetup,
 }: {
   initial: AdminOverview;
   userName: string;
-  mailConfigured: boolean;
+  mailSetup: MailSetup;
 }) {
+  const mailReady = mailSetup === "ready";
   const [data, setData] = useState(initial),
     [view, setView] = useState("organizers"),
     [query, setQuery] = useState(""),
@@ -42,18 +50,53 @@ export function AdminDashboard({
     [passwordOpen, setPasswordOpen] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
+    [expired, setExpired] = useState(false),
     [notice, setNotice] = useState(""),
+    [disabling, setDisabling] = useState<{ id: string; name: string } | null>(
+      null,
+    ),
     [link, setLink] = useState<LinkResult | null>(null),
     [copied, setCopied] = useState(false),
-    [clock] = useState(() => Date.now());
+    [clock, setClock] = useState(() => Date.now());
   const organizers = data.users.filter((u) => u.role === "organizer"),
+    matches = (item: { name: string; email: string }) =>
+      `${item.name} ${item.email}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    foundOrganizers = organizers.filter(matches),
+    foundInvitations = data.invitations.filter(matches),
     pending = data.invitations.filter(
       (i) =>
         !i.accepted_at && !i.revoked_at && Date.parse(i.expires_at) > clock,
     );
-  const refresh = async () =>
-    setData(await request<AdminOverview>("/api/admin"));
+  // An answer requested before a newer change must not bring back old data.
+  const generation = useRef(0);
+  const noteExpired = useCallback((e: unknown) => {
+    if (!(e instanceof RequestError) || e.status !== 401) return;
+    setExpired(true);
+  }, []);
+  const refresh = useCallback(async () => {
+    const mine = ++generation.current;
+    const result = await request<AdminOverview>("/api/admin");
+    if (mine !== generation.current) return;
+    setData(result);
+    setExpired(false);
+    setClock(Date.now());
+  }, []);
+  useEffect(() => {
+    if (busy) return;
+    const update = () => void refresh().catch(noteExpired);
+    const timer = setInterval(() => {
+      if (!document.hidden) update();
+    }, 30000);
+    window.addEventListener("focus", update);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", update);
+    };
+  }, [busy, refresh, noteExpired]);
   const run = async (action: () => Promise<unknown>) => {
+    ++generation.current;
     setBusy(true);
     setError("");
     setNotice("");
@@ -61,6 +104,7 @@ export function AdminDashboard({
       await action();
       await refresh();
     } catch (e) {
+      noteExpired(e);
       setError(
         e instanceof Error ? e.message : "Не удалось выполнить действие",
       );
@@ -68,6 +112,8 @@ export function AdminDashboard({
       setBusy(false);
     }
   };
+  const setAccess = (id: string, active: boolean) =>
+    run(() => request(`/api/admin/users/${id}`, "PATCH", { active }));
   const showLink = (result: LinkResult) => {
     setLink(result);
     setCopied(false);
@@ -132,7 +178,7 @@ export function AdminDashboard({
               </p>
             </div>
             <Button
-              disabled={!mailConfigured}
+              disabled={!mailReady}
               onClick={() => {
                 setModal(true);
                 setError("");
@@ -170,20 +216,24 @@ export function AdminDashboard({
               <small>Ссылки действуют 24 часа</small>
             </div>
           </section>
-          {!mailConfigured && (
+          {!mailReady && (
             <div className="info-banner admin-mail-note">
               <Mail size={19} />
               <div>
-                <strong>Почта пока не подключена</strong>
+                <strong>
+                  {mailSetup === "no_mail"
+                    ? "Почта пока не подключена"
+                    : "Коды подтверждения не работают"}
+                </strong>
                 <p>
-                  Для приглашений и восстановления паролей подключите отправку
-                  писем. Организатор должен подтвердить свой email кодом — одной
-                  ссылки для создания аккаунта недостаточно.
+                  {mailSetup === "no_mail"
+                    ? "Для приглашений и восстановления паролей подключите отправку писем. Организатор должен подтвердить свой email кодом — одной ссылки для создания аккаунта недостаточно."
+                    : "Письма отправляются, но организатор не сможет получить код и создать кабинет. Задайте в настройках сервера EMAIL_CODE_SECRET: 64 символа, только цифры и буквы от a до f."}
                 </p>
               </div>
             </div>
           )}
-          {mailConfigured && (
+          {mailSetup !== "no_mail" && (
             <div className="admin-mail-check">
               <Mail size={17} />
               <span>
@@ -209,7 +259,15 @@ export function AdminDashboard({
               </Button>
             </div>
           )}
-          {error && (
+          {expired && (
+            <div className="error-banner" role="status">
+              Вход истёк. На экране старые данные, изменения не сохранятся.
+              <a className="button secondary" href="/login">
+                Войти снова
+              </a>
+            </div>
+          )}
+          {error && !expired && (
             <div className="error-banner" role="alert">
               {error}
               <button
@@ -248,9 +306,13 @@ export function AdminDashboard({
               </label>
             </div>
             {view === "organizers" ? (
-              organizers.length ? (
+              organizers.length && !foundOrganizers.length ? (
+                <Empty title="Никого не нашли">
+                  <p>Проверьте имя или email в поиске.</p>
+                </Empty>
+              ) : organizers.length ? (
                 <div className="table-scroll">
-                  <table className="admin-table">
+                  <table className="admin-table card-table">
                     <thead>
                       <tr>
                         <th>Организатор</th>
@@ -262,30 +324,24 @@ export function AdminDashboard({
                       </tr>
                     </thead>
                     <tbody>
-                      {organizers
-                        .filter((u) =>
-                          `${u.name} ${u.email}`
-                            .toLowerCase()
-                            .includes(query.toLowerCase()),
-                        )
-                        .map((u) => (
+                      {foundOrganizers.map((u) => (
                           <tr key={u.id}>
                             <td>
                               <strong>{u.name}</strong>
                               <small>{u.email}</small>
                             </td>
-                            <td>{u.workspace_name || "Ещё не создано"}</td>
-                            <td>
+                            <td data-label="Рабочее пространство">{u.workspace_name || "Ещё не создано"}</td>
+                            <td data-label="Закупки / заказы">
                               {u.campaigns} / {u.orders}
                             </td>
-                            <td>
+                            <td data-label="Доступ">
                               <span
                                 className={`badge ${u.status === "active" ? "paid" : "neutral"}`}
                               >
                                 {u.status === "active" ? "Активен" : "Отключён"}
                               </span>
                             </td>
-                            <td>
+                            <td data-label="Последний вход">
                               {u.last_login_at
                                 ? dateText(u.last_login_at)
                                 : "Ещё не входил"}
@@ -295,15 +351,12 @@ export function AdminDashboard({
                                 <Button
                                   variant="ghost"
                                   busy={busy}
-                                  onClick={() =>
-                                    run(() =>
-                                      request(
-                                        `/api/admin/users/${u.id}`,
-                                        "PATCH",
-                                        { active: u.status !== "active" },
-                                      ),
-                                    )
-                                  }
+                                  onClick={() => {
+                                    if (u.status === "active") {
+                                      setError("");
+                                      setDisabling(u);
+                                    } else void setAccess(u.id, true);
+                                  }}
                                 >
                                   {u.status === "active"
                                     ? "Отключить"
@@ -313,14 +366,14 @@ export function AdminDashboard({
                                   className="icon-button"
                                   aria-label={`Отправить письмо восстановления ${u.name}`}
                                   title={
-                                    mailConfigured
+                                    mailReady
                                       ? "Письмо придёт только владельцу аккаунта"
                                       : "Для восстановления пароля подключите почту"
                                   }
                                   disabled={
                                     busy ||
                                     u.status !== "active" ||
-                                    !mailConfigured
+                                    !mailReady
                                   }
                                   onClick={() =>
                                     run(async () => {
@@ -350,7 +403,7 @@ export function AdminDashboard({
                     закупок.
                   </p>
                   <Button
-                    disabled={!mailConfigured}
+                    disabled={!mailReady}
                     onClick={() => setModal(true)}
                   >
                     <Plus size={17} />
@@ -358,9 +411,13 @@ export function AdminDashboard({
                   </Button>
                 </Empty>
               )
+            ) : data.invitations.length && !foundInvitations.length ? (
+              <Empty title="Никого не нашли">
+                <p>Проверьте имя или email в поиске.</p>
+              </Empty>
             ) : data.invitations.length ? (
               <div className="table-scroll">
-                <table className="admin-table">
+                <table className="admin-table card-table">
                   <thead>
                     <tr>
                       <th>Кому</th>
@@ -372,13 +429,7 @@ export function AdminDashboard({
                     </tr>
                   </thead>
                   <tbody>
-                    {data.invitations
-                      .filter((i) =>
-                        `${i.name} ${i.email}`
-                          .toLowerCase()
-                          .includes(query.toLowerCase()),
-                      )
-                      .map((i) => {
+                    {foundInvitations.map((i) => {
                         const active =
                           !i.accepted_at &&
                           !i.revoked_at &&
@@ -389,8 +440,8 @@ export function AdminDashboard({
                               <strong>{i.name}</strong>
                               <small>{i.email}</small>
                             </td>
-                            <td>{i.workspace_name}</td>
-                            <td>
+                            <td data-label="Группа">{i.workspace_name}</td>
+                            <td data-label="Состояние">
                               <span
                                 className={`badge ${i.accepted_at ? "paid" : active ? "partial" : "neutral"}`}
                               >
@@ -403,14 +454,14 @@ export function AdminDashboard({
                                       : "Истекло"}
                               </span>
                             </td>
-                            <td>
+                            <td data-label="Письмо">
                               {i.delivery_status === "sent"
                                 ? "Отправлено"
                                 : i.delivery_status === "failed"
                                   ? "Ошибка отправки"
                                   : "Не отправлялось"}
                             </td>
-                            <td>
+                            <td data-label="Срок ссылки">
                               {new Date(i.expires_at).toLocaleString("ru-KZ", {
                                 timeZone: "Asia/Almaty",
                                 day: "numeric",
@@ -535,13 +586,54 @@ export function AdminDashboard({
           </form>
         </Modal>
       )}
+      {disabling && (
+        <Modal
+          title={`Отключить: ${disabling.name}?`}
+          onClose={() => {
+            if (!busy) setDisabling(null);
+          }}
+        >
+          <div className="modal-form">
+            <p>
+              Организатор сразу выйдет из кабинета, а его закупки перестанут
+              принимать заказы. Данные сохранятся, доступ можно включить снова.
+            </p>
+            <div className="payment-confirm">
+              <Button
+                variant="danger"
+                busy={busy}
+                onClick={async () => {
+                  await setAccess(disabling.id, false);
+                  setDisabling(null);
+                }}
+              >
+                Да, отключить
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setDisabling(null)}
+              >
+                Не отключать
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {passwordOpen && (
         <Modal title="Сменить пароль" onClose={() => setPasswordOpen(false)}>
           <PasswordForm className="modal-form" />
         </Modal>
       )}
       {link && (
-        <Modal title="Приглашение готово" onClose={() => setLink(null)}>
+        <Modal
+          title={
+            link.delivery === "failed"
+              ? "Письмо не отправилось"
+              : "Приглашение готово"
+          }
+          onClose={() => setLink(null)}
+        >
           <div className="modal-form">
             <div
               className={
@@ -550,9 +642,7 @@ export function AdminDashboard({
             >
               {link.delivery === "sent"
                 ? "Письмо отправлено. Ссылку также можно скопировать."
-                : link.delivery === "failed"
-                  ? "Письмо не отправилось. Передайте эту ссылку организатору вручную."
-                  : "Передайте эту персональную ссылку владельцу аккаунта."}
+                : `${link.problem || "Не удалось отправить письмо."} Код для создания кабинета тоже приходит по почте, поэтому сначала исправьте отправку. После этого передайте ссылку организатору или пригласите его ещё раз.`}
             </div>
             <Field label="Одноразовая ссылка">
               <textarea

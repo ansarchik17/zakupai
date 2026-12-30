@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { Repository } from "../lib/repository.ts";
 import { leaveDemo, seedDemo } from "../lib/demo.ts";
 import type { Database } from "../lib/repository.ts";
-import { checkoutInput, csv, formatOptions, matchesSearch, ordersTable, parseOptions, procurement, productInput, settingsInput } from "../lib/domain.ts";
+import { checkoutInput, csv, formatOptions, matchesSearch, ordersTable, parseOptions, plural, procurement, productInput, settingsInput } from "../lib/domain.ts";
 import { validationMessage } from "../lib/validation-message.ts";
 
 function setup() {
@@ -672,4 +672,40 @@ test("поиск находит покупателя по телефону в л
     assert.equal(find(query), true, query);
   for (const query of ["+7 701", "8701", "№99", "Мария", "+", "8 555"])
     assert.equal(find(query), false, query);
+});
+
+test("оплату выданного заказа нельзя отменить, пока он не возвращён в «К выдаче»", async () => {
+  const f = await fixture(), order = await f.repo.createOrder(f.input()),
+    go = (expectedStatus: string, status: string) => f.repo.setOrderStatus("owner-a", order.id, { expectedStatus, status }),
+    payment = await f.repo.pay("owner-a", order.id, { amount: 29000, idempotencyKey: crypto.randomUUID() });
+  for (const [from, to] of [["new", "purchased"], ["purchased", "received"], ["received", "ready"], ["ready", "delivered"]])
+    await go(from, to);
+  await assert.rejects(f.repo.reversePayment("owner-a", order.id, payment.id), /уже выдан/);
+  assert.equal((await f.repo.publicOrder(order.token)).order.paid, 29000);
+  await go("delivered", "ready");
+  assert.equal((await f.repo.reversePayment("owner-a", order.id, payment.id)).paid, 0);
+});
+
+test("«Я оплатил» со старой страницы не помечает уже оплаченный заказ", async () => {
+  const f = await fixture(), order = await f.repo.createOrder(f.input()),
+    payment = await f.repo.pay("owner-a", order.id, { amount: 29000, idempotencyKey: crypto.randomUUID() }),
+    reported = async () => (await f.repo.publicOrder(order.token)).order.payment_reported;
+  await f.repo.reportPayment(order.token);
+  await f.repo.reversePayment("owner-a", order.id, payment.id);
+  assert.equal(await reported(), 0);
+  await f.repo.reportPayment(order.token);
+  assert.equal(await reported(), 1);
+});
+
+test("размеры и номера заказов не превращаются в таблице в даты и степени", () => {
+  for (const value of ["7-8", "5/6", "10.5", "12E45678", "01234567"])
+    assert.equal(csv([[value]]), `\uFEFF"=""${value}"""`);
+  for (const value of ["38", "38,5", "XL", "82B86777", "Синий"])
+    assert.equal(csv([[value]]), `\uFEFF"${value}"`);
+  assert.equal(csv([[29000]]), '\uFEFF"29000"');
+});
+
+test("слова согласуются с числом", () => {
+  assert.deepEqual([0, 1, 2, 5, 11, 21, 22].map((n) => plural(n, "заказ", "заказа", "заказов")),
+    ["0 заказов", "1 заказ", "2 заказа", "5 заказов", "11 заказов", "21 заказ", "22 заказа"]);
 });

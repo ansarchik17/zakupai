@@ -49,7 +49,7 @@ import {
   PaymentBadge,
   initials,
 } from "./dashboard-forms";
-import { collecting, matchesSearch, money, paymentStatus, procurement, statusLabels } from "@/lib/domain";
+import { collecting, matchesSearch, money, paymentStatus, plural, procurement, statusLabels } from "@/lib/domain";
 import type { DashboardData, PaymentReceipt, Product } from "@/lib/domain";
 import { LogoutButton, PasswordForm } from "./auth-forms";
 import { OrderCustomerLink } from "./order-customer-link";
@@ -69,6 +69,10 @@ const subtitles: Record<string, string> = {
   customers: "Покупатели и история их заказов.",
   settings: "Условия вашей группы и способы получения.",
 };
+const knownView = (value?: string | null) =>
+  value && [...views.map((v) => v.id), "settings"].includes(value)
+    ? value
+    : "orders";
 type FormKind = "campaign" | "product" | "order" | "help" | "start" | null;
 type CreatedOrder = { id: string; token: string; number: string };
 export function Dashboard({
@@ -83,12 +87,7 @@ export function Dashboard({
   initialView?: string;
 }) {
   const [data, setData] = useState(initial),
-    [view, setView] = useState(() =>
-      initialView &&
-      [...views.map((v) => v.id), "settings"].includes(initialView)
-        ? initialView
-        : "orders",
-    ),
+    [view, setView] = useState(() => knownView(initialView)),
     [query, setQuery] = useState(""),
     [filter, setFilter] = useState("all"),
     [campaign, setCampaign] = useState(""),
@@ -172,13 +171,23 @@ export function Dashboard({
       setBusy(false);
     }
   };
-  const changeView = (value: string) => {
+  const showView = useCallback((value: string) => {
     setView(value);
     setQuery("");
     setFilter("all");
     setMenu(false);
-    history.replaceState({}, "", `/?view=${value}`);
+  }, []);
+  const changeView = (value: string) => {
+    if (value !== view) history.pushState({}, "", `/?view=${value}`);
+    showView(value);
   };
+  // The Back button returns to the previous section instead of leaving.
+  useEffect(() => {
+    const back = () =>
+      showView(knownView(new URLSearchParams(location.search).get("view")));
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, [showView]);
   const closeModal = () => {
     if (!busy) {
       setModal(null);
@@ -200,7 +209,17 @@ export function Dashboard({
       <main className="welcome">
         <header>
           <Logo />
-          <span className="muted">Кабинет организатора</span>
+          <div className="welcome-account">
+            {userRole === "admin" ? (
+              <a className="text-link" href="/admin">
+                <ShieldCheck size={16} />
+                Администрирование
+              </a>
+            ) : (
+              <span className="muted">Кабинет организатора</span>
+            )}
+            <LogoutButton />
+          </div>
         </header>
         <div className="welcome-grid">
           <div>
@@ -330,6 +349,9 @@ export function Dashboard({
   const selling = (p: Product) =>
     Boolean(p.active) &&
     data.campaigns.some((c) => c.id === p.campaign_id && collecting(c, now));
+  const foundProducts = data.products.filter((p) =>
+    p.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   const selected = data.orders.find((o) => o.id === selectedId),
     rows = procurement(data.orders, campaign || undefined),
     openCampaign = data.campaigns.find((c) => collecting(c, now));
@@ -404,7 +426,7 @@ export function Dashboard({
             </a>
           )}
           <div className="profile">
-            <span className="avatar">{userName.slice(0, 1).toUpperCase()}</span>
+            <span className="avatar">{initials(userName).slice(0, 1)}</span>
             <div>
               <strong>{userName}</strong>
               <small>
@@ -583,7 +605,12 @@ export function Dashboard({
                   icon={<CheckCheck size={19} />}
                   label="Подтверждено оплат"
                   value={money(totals.paid)}
-                  detail={`${activeOrders.filter((o) => o.paid >= o.total).length} заказов оплачены полностью`}
+                  detail={plural(
+                    activeOrders.filter((o) => o.paid >= o.total).length,
+                    "заказ оплачен полностью",
+                    "заказа оплачены полностью",
+                    "заказов оплачено полностью",
+                  )}
                   green
                 />
                 <Stat
@@ -746,7 +773,8 @@ export function Dashboard({
                     </Empty>
                   )}
                   <div className="table-footer">
-                    Показано {orders.length} из {scoped.length} заказов
+                    Показано {orders.length} из{" "}
+                    {plural(scoped.length, "заказа", "заказов", "заказов")}
                     {sync === "ok" ? (
                       <span>
                         <span className="live-dot" /> Сохранено в кабинете
@@ -767,7 +795,14 @@ export function Dashboard({
                       </span>
                       <span>
                         Проверить оплаты
-                        <strong>{totals.unpaid} заказов ждут</strong>
+                        <strong>
+                          {plural(
+                            totals.unpaid,
+                            "заказ ждёт",
+                            "заказа ждут",
+                            "заказов ждут",
+                          )}
+                        </strong>
                       </span>
                       <ChevronRight size={16} />
                     </button>
@@ -778,11 +813,14 @@ export function Dashboard({
                       <span>
                         Подготовить выдачу
                         <strong>
-                          {
+                          {plural(
                             activeOrders.filter((o) => o.status === "ready")
-                              .length
-                          }{" "}
-                          готовы к получению
+                              .length,
+                            "заказ готов",
+                            "заказа готовы",
+                            "заказов готовы",
+                          )}{" "}
+                          к получению
                         </strong>
                       </span>
                       <ChevronRight size={16} />
@@ -794,8 +832,13 @@ export function Dashboard({
                       <span>
                         Собрать выкуп
                         <strong>
-                          {rows.reduce((s, r) => s + r.quantity, 0)} единиц в
-                          новых заказах
+                          {plural(
+                            rows.reduce((s, r) => s + r.quantity, 0),
+                            "единица",
+                            "единицы",
+                            "единиц",
+                          )}{" "}
+                          в новых заказах
                         </strong>
                       </span>
                       <ChevronRight size={16} />
@@ -1006,11 +1049,7 @@ export function Dashboard({
                 </label>
               </div>
               <div className="product-grid">
-                {data.products
-                  .filter((p) =>
-                    p.name.toLowerCase().includes(query.toLowerCase()),
-                  )
-                  .map((p) => (
+                {foundProducts.map((p) => (
                     <section
                       className={`catalog-card ${!p.active ? "inactive" : ""}`}
                       key={p.id}
@@ -1085,6 +1124,10 @@ export function Dashboard({
                 <Empty title="Добавьте первый товар">
                   <p>Покупатель сможет выбрать его по ссылке на закупку.</p>
                 </Empty>
+              ) : !foundProducts.length ? (
+                <Empty title="Такого товара нет">
+                  <p>Проверьте название в поиске.</p>
+                </Empty>
               ) : null}
             </>
           ) : null}
@@ -1123,12 +1166,17 @@ export function Dashboard({
                   </select>
                 </label>
                 <span className="muted">
-                  {rows.reduce((s, r) => s + r.quantity, 0)} единиц товара
+                  {plural(
+                    rows.reduce((s, r) => s + r.quantity, 0),
+                    "единица товара",
+                    "единицы товара",
+                    "единиц товара",
+                  )}
                 </span>
               </div>
               {rows.length ? (
                 <div className="table-scroll">
-                  <table>
+                  <table className="card-table">
                     <thead>
                       <tr>
                         <th>Товар</th>
@@ -1147,12 +1195,12 @@ export function Dashboard({
                               <strong>{r.name}</strong>
                             </div>
                           </td>
-                          <td>{r.color}</td>
-                          <td>
+                          <td data-label="Цвет">{r.color}</td>
+                          <td data-label="Размер">
                             <span className="size-label">{r.size}</span>
                           </td>
-                          <td>{r.quantity} шт.</td>
-                          <td className="green-text">{r.paidQuantity} шт.</td>
+                          <td data-label="Заказано">{r.quantity} шт.</td>
+                          <td className="green-text" data-label="Оплачено полностью">{r.paidQuantity} шт.</td>
                         </tr>
                       ))}
                     </tbody>
