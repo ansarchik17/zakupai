@@ -177,6 +177,17 @@ export const previousStatus: Record<string, string> = {
 export const money = (amount: number) =>
   new Intl.NumberFormat("ru-KZ", { maximumFractionDigits: 0 }).format(amount) +
   " ₸";
+const russian = new Intl.PluralRules("ru");
+/** "1 заказ", "2 заказа", "5 заказов": the number and the matching words. */
+export function plural(
+  count: number,
+  one: string,
+  few: string,
+  many: string,
+) {
+  const form = russian.select(count);
+  return `${count} ${form === "one" ? one : form === "few" ? few : many}`;
+}
 export function paymentStatus(paid: number, total: number) {
   return paid >= total ? "paid" : paid > 0 ? "partial" : "unpaid";
 }

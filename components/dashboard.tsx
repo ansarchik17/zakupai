@@ -49,7 +49,7 @@ import {
   PaymentBadge,
   initials,
 } from "./dashboard-forms";
-import { collecting, matchesSearch, money, paymentStatus, procurement, statusLabels } from "@/lib/domain";
+import { collecting, matchesSearch, money, paymentStatus, plural, procurement, statusLabels } from "@/lib/domain";
 import type { DashboardData, PaymentReceipt, Product } from "@/lib/domain";
 import { LogoutButton, PasswordForm } from "./auth-forms";
 import { OrderCustomerLink } from "./order-customer-link";
@@ -605,7 +605,12 @@ export function Dashboard({
                   icon={<CheckCheck size={19} />}
                   label="Подтверждено оплат"
                   value={money(totals.paid)}
-                  detail={`${activeOrders.filter((o) => o.paid >= o.total).length} заказов оплачены полностью`}
+                  detail={plural(
+                    activeOrders.filter((o) => o.paid >= o.total).length,
+                    "заказ оплачен полностью",
+                    "заказа оплачены полностью",
+                    "заказов оплачено полностью",
+                  )}
                   green
                 />
                 <Stat
@@ -768,7 +773,8 @@ export function Dashboard({
                     </Empty>
                   )}
                   <div className="table-footer">
-                    Показано {orders.length} из {scoped.length} заказов
+                    Показано {orders.length} из{" "}
+                    {plural(scoped.length, "заказа", "заказов", "заказов")}
                     {sync === "ok" ? (
                       <span>
                         <span className="live-dot" /> Сохранено в кабинете
@@ -789,7 +795,14 @@ export function Dashboard({
                       </span>
                       <span>
                         Проверить оплаты
-                        <strong>{totals.unpaid} заказов ждут</strong>
+                        <strong>
+                          {plural(
+                            totals.unpaid,
+                            "заказ ждёт",
+                            "заказа ждут",
+                            "заказов ждут",
+                          )}
+                        </strong>
                       </span>
                       <ChevronRight size={16} />
                     </button>
@@ -800,11 +813,14 @@ export function Dashboard({
                       <span>
                         Подготовить выдачу
                         <strong>
-                          {
+                          {plural(
                             activeOrders.filter((o) => o.status === "ready")
-                              .length
-                          }{" "}
-                          готовы к получению
+                              .length,
+                            "заказ готов",
+                            "заказа готовы",
+                            "заказов готовы",
+                          )}{" "}
+                          к получению
                         </strong>
                       </span>
                       <ChevronRight size={16} />
@@ -816,8 +832,13 @@ export function Dashboard({
                       <span>
                         Собрать выкуп
                         <strong>
-                          {rows.reduce((s, r) => s + r.quantity, 0)} единиц в
-                          новых заказах
+                          {plural(
+                            rows.reduce((s, r) => s + r.quantity, 0),
+                            "единица",
+                            "единицы",
+                            "единиц",
+                          )}{" "}
+                          в новых заказах
                         </strong>
                       </span>
                       <ChevronRight size={16} />
@@ -1145,7 +1166,12 @@ export function Dashboard({
                   </select>
                 </label>
                 <span className="muted">
-                  {rows.reduce((s, r) => s + r.quantity, 0)} единиц товара
+                  {plural(
+                    rows.reduce((s, r) => s + r.quantity, 0),
+                    "единица товара",
+                    "единицы товара",
+                    "единиц товара",
+                  )}
                 </span>
               </div>
               {rows.length ? (

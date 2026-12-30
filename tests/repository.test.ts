@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { Repository } from "../lib/repository.ts";
 import { leaveDemo, seedDemo } from "../lib/demo.ts";
 import type { Database } from "../lib/repository.ts";
-import { checkoutInput, csv, formatOptions, matchesSearch, ordersTable, parseOptions, procurement, productInput, settingsInput } from "../lib/domain.ts";
+import { checkoutInput, csv, formatOptions, matchesSearch, ordersTable, parseOptions, plural, procurement, productInput, settingsInput } from "../lib/domain.ts";
 import { validationMessage } from "../lib/validation-message.ts";
 
 function setup() {
@@ -703,4 +703,9 @@ test("размеры и номера заказов не превращаютс�
   for (const value of ["38", "38,5", "XL", "82B86777", "Синий"])
     assert.equal(csv([[value]]), `\uFEFF"${value}"`);
   assert.equal(csv([[29000]]), '\uFEFF"29000"');
+});
+
+test("слова согласуются с числом", () => {
+  assert.deepEqual([0, 1, 2, 5, 11, 21, 22].map((n) => plural(n, "заказ", "заказа", "заказов")),
+    ["0 заказов", "1 заказ", "2 заказа", "5 заказов", "11 заказов", "21 заказ", "22 заказа"]);
 });

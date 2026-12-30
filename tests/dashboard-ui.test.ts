@@ -364,7 +364,7 @@ test("подсказка «Проверить оплаты» открывает 
     render(React.createElement(Dashboard, { initial: await f.repo.dashboard("ui-owner"), userName: "Тест" }));
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Поиск заказов"), "ничего такого");
-    await user.click(screen.getByRole("button", { name: /Проверить оплаты\s*2 заказов ждут/ }));
+    await user.click(screen.getByRole("button", { name: /Проверить оплаты\s*2 заказа ждут/ }));
     assert.ok(screen.getByText(/Показано 2 из 3/));
     assert.equal(screen.queryByText(`№${paid.number}`), null);
     await user.click(screen.getByRole("button", { name: "Частично" }));
