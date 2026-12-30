@@ -9,6 +9,7 @@ import {
   tokenHash,
   verifyPassword,
   randomEmailCode,
+  validCodeSecret,
   emailCodeHash,
   verifyEmailCode,
 } from "./auth-crypto.ts";
@@ -73,12 +74,13 @@ export class AuthRepository {
   }
 
   private codeSecret() {
-    if (!this.emailSecret || !/^[a-f0-9]{64}$/i.test(this.emailSecret))
+    const secret = validCodeSecret(this.emailSecret);
+    if (!secret)
       throw new AppError(
         "Подтверждение email пока не настроено. Обратитесь к администратору.",
         503,
       );
-    return this.emailSecret;
+    return secret;
   }
 
   async bootstrap(config: {

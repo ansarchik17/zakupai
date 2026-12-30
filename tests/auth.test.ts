@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AuthRepository } from "../lib/auth-repository.ts";
-import { hashPassword, tokenHash, verifyPassword } from "../lib/auth-crypto.ts";
+import { hashPassword, tokenHash, validCodeSecret, verifyPassword } from "../lib/auth-crypto.ts";
 import { Repository } from "../lib/repository.ts";
 import { testDatabase } from "./helpers/database.ts";
 
@@ -537,4 +537,11 @@ test("смена пароля требует текущий, завершает 
   for (const old of [password, "FromSettings+789"])
     await assert.rejects(auth.login({ email, password: old }, "test"), { status: 401 });
   sqlite.close();
+});
+
+test("ключ кодов подтверждения принимается с пробелом по краям, неполный отклоняется", () => {
+  const key = "a1".repeat(32);
+  assert.equal(validCodeSecret(` ${key}\n`), key);
+  for (const wrong of [undefined, "", key.slice(1), "z".repeat(64)])
+    assert.equal(validCodeSecret(wrong), null);
 });

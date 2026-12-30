@@ -23,18 +23,20 @@ import {
   dateText,
   request,
 } from "./primitives";
+import type { MailSetup } from "@/lib/mail";
 import { LogoutButton, PasswordForm } from "./auth-forms";
 
 type LinkResult = { url: string; expiresAt: string; delivery: string };
 export function AdminDashboard({
   initial,
   userName,
-  mailConfigured,
+  mailSetup,
 }: {
   initial: AdminOverview;
   userName: string;
-  mailConfigured: boolean;
+  mailSetup: MailSetup;
 }) {
+  const mailReady = mailSetup === "ready";
   const [data, setData] = useState(initial),
     [view, setView] = useState("organizers"),
     [query, setQuery] = useState(""),
@@ -132,7 +134,7 @@ export function AdminDashboard({
               </p>
             </div>
             <Button
-              disabled={!mailConfigured}
+              disabled={!mailReady}
               onClick={() => {
                 setModal(true);
                 setError("");
@@ -170,20 +172,24 @@ export function AdminDashboard({
               <small>Ссылки действуют 24 часа</small>
             </div>
           </section>
-          {!mailConfigured && (
+          {!mailReady && (
             <div className="info-banner admin-mail-note">
               <Mail size={19} />
               <div>
-                <strong>Почта пока не подключена</strong>
+                <strong>
+                  {mailSetup === "no_mail"
+                    ? "Почта пока не подключена"
+                    : "Коды подтверждения не работают"}
+                </strong>
                 <p>
-                  Для приглашений и восстановления паролей подключите отправку
-                  писем. Организатор должен подтвердить свой email кодом — одной
-                  ссылки для создания аккаунта недостаточно.
+                  {mailSetup === "no_mail"
+                    ? "Для приглашений и восстановления паролей подключите отправку писем. Организатор должен подтвердить свой email кодом — одной ссылки для создания аккаунта недостаточно."
+                    : "Письма отправляются, но организатор не сможет получить код и создать кабинет. Задайте в настройках сервера EMAIL_CODE_SECRET: 64 символа, только цифры и буквы от a до f."}
                 </p>
               </div>
             </div>
           )}
-          {mailConfigured && (
+          {mailSetup !== "no_mail" && (
             <div className="admin-mail-check">
               <Mail size={17} />
               <span>
@@ -313,14 +319,14 @@ export function AdminDashboard({
                                   className="icon-button"
                                   aria-label={`Отправить письмо восстановления ${u.name}`}
                                   title={
-                                    mailConfigured
+                                    mailReady
                                       ? "Письмо придёт только владельцу аккаунта"
                                       : "Для восстановления пароля подключите почту"
                                   }
                                   disabled={
                                     busy ||
                                     u.status !== "active" ||
-                                    !mailConfigured
+                                    !mailReady
                                   }
                                   onClick={() =>
                                     run(async () => {
@@ -350,7 +356,7 @@ export function AdminDashboard({
                     закупок.
                   </p>
                   <Button
-                    disabled={!mailConfigured}
+                    disabled={!mailReady}
                     onClick={() => setModal(true)}
                   >
                     <Plus size={17} />

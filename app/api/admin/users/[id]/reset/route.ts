@@ -1,6 +1,6 @@
 import { api } from "@/lib/server";
 import { administrator, authRepository } from "@/lib/auth";
-import { accessLinkUrl, mailConfigured, sendAccessLink } from "@/lib/mail";
+import { accessLinkUrl, mailSetup, sendAccessLink, setupProblem } from "@/lib/mail";
 import { AppError } from "@/lib/domain";
 
 export async function POST(
@@ -8,12 +8,9 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   return api(async () => {
-    const admin = await administrator();
-    if (!mailConfigured())
-      throw new AppError(
-        "Восстановление пароля доступно после подключения почты. Ссылка может быть отправлена только на email владельца аккаунта.",
-        503,
-      );
+    const admin = await administrator(),
+      setup = mailSetup();
+    if (setup !== "ready") throw new AppError(setupProblem(setup), 503);
     return authRepository().sendPasswordReset(
       admin.id,
       (await params).id,
