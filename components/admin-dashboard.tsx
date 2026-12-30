@@ -50,6 +50,9 @@ export function AdminDashboard({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
+    [disabling, setDisabling] = useState<{ id: string; name: string } | null>(
+      null,
+    ),
     [link, setLink] = useState<LinkResult | null>(null),
     [copied, setCopied] = useState(false),
     [clock] = useState(() => Date.now());
@@ -75,6 +78,8 @@ export function AdminDashboard({
       setBusy(false);
     }
   };
+  const setAccess = (id: string, active: boolean) =>
+    run(() => request(`/api/admin/users/${id}`, "PATCH", { active }));
   const showLink = (result: LinkResult) => {
     setLink(result);
     setCopied(false);
@@ -306,15 +311,12 @@ export function AdminDashboard({
                                 <Button
                                   variant="ghost"
                                   busy={busy}
-                                  onClick={() =>
-                                    run(() =>
-                                      request(
-                                        `/api/admin/users/${u.id}`,
-                                        "PATCH",
-                                        { active: u.status !== "active" },
-                                      ),
-                                    )
-                                  }
+                                  onClick={() => {
+                                    if (u.status === "active") {
+                                      setError("");
+                                      setDisabling(u);
+                                    } else void setAccess(u.id, true);
+                                  }}
                                 >
                                   {u.status === "active"
                                     ? "Отключить"
@@ -544,6 +546,40 @@ export function AdminDashboard({
               <ArrowRight size={17} />
             </Button>
           </form>
+        </Modal>
+      )}
+      {disabling && (
+        <Modal
+          title={`Отключить: ${disabling.name}?`}
+          onClose={() => {
+            if (!busy) setDisabling(null);
+          }}
+        >
+          <div className="modal-form">
+            <p>
+              Организатор сразу выйдет из кабинета, а его закупки перестанут
+              принимать заказы. Данные сохранятся, доступ можно включить снова.
+            </p>
+            <div className="payment-confirm">
+              <Button
+                variant="danger"
+                busy={busy}
+                onClick={async () => {
+                  await setAccess(disabling.id, false);
+                  setDisabling(null);
+                }}
+              >
+                Да, отключить
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setDisabling(null)}
+              >
+                Не отключать
+              </Button>
+            </div>
+          </div>
         </Modal>
       )}
       {passwordOpen && (

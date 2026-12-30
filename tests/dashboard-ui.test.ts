@@ -21,14 +21,16 @@ mkdirSync("work", { recursive: true });
 const directory = mkdtempSync(resolve("work/component-tests-"));
 const outfile = resolve(directory, "components.mjs");
 await build({
-  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {OrderStatus} from "./components/order-status"; export {deadlineText} from "./components/primitives"; export {restoreCart, unavailable, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
+  stdin: { contents: 'export {OrderDetails} from "./components/dashboard-forms"; export {Dashboard} from "./components/dashboard"; export {AdminDashboard} from "./components/admin-dashboard"; export {OrderStatus} from "./components/order-status"; export {deadlineText} from "./components/primitives"; export {restoreCart, unavailable, orderKey} from "./components/use-cart";', resolveDir: process.cwd(), loader: "tsx" },
   outfile, bundle: true, packages: "external", platform: "node", format: "esm", jsx: "automatic",
   plugins: [{ name: "test-navigation", setup(build) {
     build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "test" }));
+    build.onResolve({ filter: /^next\/link$/ }, () => ({ path: "link", namespace: "test-link" }));
+    build.onLoad({ filter: /.*/, namespace: "test-link" }, () => ({ contents: 'export default "a";' }));
     build.onLoad({ filter: /.*/, namespace: "test" }, () => ({ contents: "export const useRouter=()=>({replace(){},refresh(){}});" }));
   } }],
 });
-const { deadlineText, OrderStatus, OrderDetails, Dashboard, restoreCart, unavailable, orderKey } = await import(pathToFileURL(outfile).href);
+const { AdminDashboard, deadlineText, OrderStatus, OrderDetails, Dashboard, restoreCart, unavailable, orderKey } = await import(pathToFileURL(outfile).href);
 const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); globalThis.fetch = originalFetch; history.replaceState({}, "", "/"); });
 after(() => { dom.window.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -43,6 +45,10 @@ async function fixture() {
   return { repo, sqlite, created, input, data: (await repo.dashboard("ui-owner"))! };
 }
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+function adminProps(status = "active") {
+  const user = { id: "u1", email: "o@example.test", name: "Айгуль", role: "organizer", status, created_at: "2026-12-01T00:00:00.000Z", last_login_at: null, workspace_name: "Группа", campaigns: 1, orders: 2 };
+  return { initial: { users: [user], invitations: [] }, userName: "Админ", mailSetup: "ready" };
+}
 async function enterPayment(user: ReturnType<typeof userEvent.setup>, amount: number) {
   const input = screen.getByRole("spinbutton", { name: "Сумма поступившей оплаты" });
   await user.clear(input);
@@ -445,4 +451,27 @@ test("в отменённом заказе покупателя не прося�
     assert.equal(screen.queryByText("Осталось оплатить"), null);
     assert.equal(screen.queryByRole("button", { name: "Я оплатил" }), null);
   } finally { f.sqlite.close(); }
+});
+
+test("организатора отключают только после подтверждения", async () => {
+  const sent: unknown[] = [], user = userEvent.setup();
+  let status = "active";
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    if (init?.method === "PATCH") {
+      const body = JSON.parse(String(init.body));
+      sent.push(body);
+      status = body.active ? "active" : "disabled";
+      return json({ ok: true });
+    }
+    return json(adminProps(status).initial);
+  }) as typeof fetch;
+  render(React.createElement(AdminDashboard, adminProps()));
+  await user.click(screen.getByRole("button", { name: "Отключить" }));
+  await user.click(screen.getByRole("button", { name: "Не отключать" }));
+  assert.deepEqual(sent, []);
+  await user.click(screen.getByRole("button", { name: "Отключить" }));
+  await user.click(screen.getByRole("button", { name: "Да, отключить" }));
+  await user.click(await screen.findByRole("button", { name: "Включить" }));
+  await screen.findByRole("button", { name: "Отключить" });
+  assert.deepEqual(sent, [{ active: false }, { active: true }]);
 });

@@ -1360,6 +1360,9 @@ td small {
   gap: 8px;
   width: 100%;
 }
+.modal-form > .payment-confirm {
+  margin-top: 16px;
+}
 .payment-confirm small {
   width: 100%;
   color: var(--muted);
