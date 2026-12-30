@@ -696,3 +696,11 @@ test("«Я оплатил» со старой страницы не помеча
   await f.repo.reportPayment(order.token);
   assert.equal(await reported(), 1);
 });
+
+test("размеры и номера заказов не превращаются в таблице в даты и степени", () => {
+  for (const value of ["7-8", "5/6", "10.5", "12E45678", "01234567"])
+    assert.equal(csv([[value]]), `\uFEFF"=""${value}"""`);
+  for (const value of ["38", "38,5", "XL", "82B86777", "Синий"])
+    assert.equal(csv([[value]]), `\uFEFF"${value}"`);
+  assert.equal(csv([[29000]]), '\uFEFF"29000"');
+});

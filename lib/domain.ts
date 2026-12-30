@@ -185,6 +185,11 @@ export const paymentLabels: Record<string, string> = {
   partial: "Частичная оплата",
   unpaid: "Ожидает оплату",
 };
+/**
+ * Spreadsheets turn sizes like "7-8" and "5/6" into dates and an order number
+ * like "12E45678" into a power of ten. The ="…" form keeps them as written.
+ */
+const misread = /^(\d{1,4}([-/.]\d{1,4}){1,2}|\d+e\d+|0\d+)$/i;
 export function csv(rows: (string | number)[][]) {
   return (
     "\uFEFF" +
@@ -195,6 +200,8 @@ export function csv(rows: (string | number)[][]) {
             let s = String(value);
             if (typeof value === "string" && /^[\s]*[=+\-@]/.test(s))
               s = "'" + s;
+            else if (typeof value === "string" && misread.test(s))
+              s = `="${s}"`;
             return '"' + s.replaceAll('"', '""') + '"';
           })
           .join(";"),
