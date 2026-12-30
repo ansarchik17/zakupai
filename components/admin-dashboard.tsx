@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -55,15 +55,35 @@ export function AdminDashboard({
     ),
     [link, setLink] = useState<LinkResult | null>(null),
     [copied, setCopied] = useState(false),
-    [clock] = useState(() => Date.now());
+    [clock, setClock] = useState(() => Date.now());
   const organizers = data.users.filter((u) => u.role === "organizer"),
     pending = data.invitations.filter(
       (i) =>
         !i.accepted_at && !i.revoked_at && Date.parse(i.expires_at) > clock,
     );
-  const refresh = async () =>
-    setData(await request<AdminOverview>("/api/admin"));
+  // An answer requested before a newer change must not bring back old data.
+  const generation = useRef(0);
+  const refresh = useCallback(async () => {
+    const mine = ++generation.current;
+    const result = await request<AdminOverview>("/api/admin");
+    if (mine !== generation.current) return;
+    setData(result);
+    setClock(Date.now());
+  }, []);
+  useEffect(() => {
+    if (busy) return;
+    const update = () => {
+      if (!document.hidden) void refresh().catch(() => {});
+    };
+    const timer = setInterval(update, 30000);
+    window.addEventListener("focus", update);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", update);
+    };
+  }, [busy, refresh]);
   const run = async (action: () => Promise<unknown>) => {
+    ++generation.current;
     setBusy(true);
     setError("");
     setNotice("");

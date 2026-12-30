@@ -481,3 +481,13 @@ test("администратор без своего пространства м
   assert.equal(screen.getByRole("link", { name: "Администрирование" }).getAttribute("href"), "/admin");
   assert.ok(screen.getByRole("button", { name: "Выйти из аккаунта" }));
 });
+
+test("список организаторов обновляется при возвращении на страницу", async () => {
+  const fresh = adminProps().initial;
+  fresh.users.push({ ...fresh.users[0], id: "u2", name: "Мария", email: "m@example.test" });
+  globalThis.fetch = (async () => json(fresh)) as typeof fetch;
+  render(React.createElement(AdminDashboard, adminProps()));
+  assert.equal(screen.queryByText("Мария"), null);
+  fireEvent.focus(window);
+  await screen.findByText("Мария");
+});
