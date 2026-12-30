@@ -1460,7 +1460,14 @@ td small {
   align-items: center;
   justify-content: space-between;
 }
-.welcome header > .muted {
+.welcome-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 14px;
+}
+.welcome-account > .muted {
   font-size: 12px;
 }
 .welcome-grid {

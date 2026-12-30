@@ -475,3 +475,9 @@ test("организатора отключают только после под
   await screen.findByRole("button", { name: "Отключить" });
   assert.deepEqual(sent, [{ active: false }, { active: true }]);
 });
+
+test("администратор без своего пространства может вернуться в админку и выйти", () => {
+  render(React.createElement(Dashboard, { initial: null, userName: "Админ", userRole: "admin" }));
+  assert.equal(screen.getByRole("link", { name: "Администрирование" }).getAttribute("href"), "/admin");
+  assert.ok(screen.getByRole("button", { name: "Выйти из аккаунта" }));
+});

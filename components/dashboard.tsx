@@ -200,7 +200,17 @@ export function Dashboard({
       <main className="welcome">
         <header>
           <Logo />
-          <span className="muted">Кабинет организатора</span>
+          <div className="welcome-account">
+            {userRole === "admin" ? (
+              <a className="text-link" href="/admin">
+                <ShieldCheck size={16} />
+                Администрирование
+              </a>
+            ) : (
+              <span className="muted">Кабинет организатора</span>
+            )}
+            <LogoutButton />
+          </div>
         </header>
         <div className="welcome-grid">
           <div>
