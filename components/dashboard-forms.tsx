@@ -495,7 +495,7 @@ export function OrderDetails({
                 <span>
                   {money(p.amount)} · {dateText(p.created_at)}
                 </span>
-                {reversing === p.id ? (
+                {reversing === p.id && order.status !== "delivered" ? (
                   <div className="payment-confirm">
                     <small>
                       Отменить эту оплату? Сумма вернётся в остаток. Деньги
@@ -523,7 +523,7 @@ export function OrderDetails({
                       Оставить
                     </Button>
                   </div>
-                ) : (
+                ) : order.status === "delivered" ? null : (
                   <button
                     type="button"
                     className="text-link"
@@ -536,6 +536,13 @@ export function OrderDetails({
                 )}
               </div>
             ))}
+            {order.status === "delivered" ? (
+              <small className="muted">
+                {campaignCompleted
+                  ? "Заказ выдан, закупка завершена: оплата больше не меняется."
+                  : "Заказ выдан. Чтобы отменить оплату, сначала верните его в состояние «К выдаче» внизу."}
+              </small>
+            ) : null}
           </div>
         ) : null}
         {order.payment_reported && order.paid < order.total ? (

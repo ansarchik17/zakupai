@@ -673,3 +673,15 @@ test("поиск находит покупателя по телефону в л
   for (const query of ["+7 701", "8701", "№99", "Мария", "+", "8 555"])
     assert.equal(find(query), false, query);
 });
+
+test("оплату выданного заказа нельзя отменить, пока он не возвращён в «К выдаче»", async () => {
+  const f = await fixture(), order = await f.repo.createOrder(f.input()),
+    go = (expectedStatus: string, status: string) => f.repo.setOrderStatus("owner-a", order.id, { expectedStatus, status }),
+    payment = await f.repo.pay("owner-a", order.id, { amount: 29000, idempotencyKey: crypto.randomUUID() });
+  for (const [from, to] of [["new", "purchased"], ["purchased", "received"], ["received", "ready"], ["ready", "delivered"]])
+    await go(from, to);
+  await assert.rejects(f.repo.reversePayment("owner-a", order.id, payment.id), /уже выдан/);
+  assert.equal((await f.repo.publicOrder(order.token)).order.paid, 29000);
+  await go("delivered", "ready");
+  assert.equal((await f.repo.reversePayment("owner-a", order.id, payment.id)).paid, 0);
+});
