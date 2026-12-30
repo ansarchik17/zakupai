@@ -498,3 +498,13 @@ test("истёкший вход администратора предлагае�
   fireEvent.focus(window);
   assert.equal((await screen.findByRole("link", { name: "Войти снова" })).getAttribute("href"), "/login");
 });
+
+test("пустой поиск организаторов объясняется, пробел по краям не мешает", async () => {
+  const user = userEvent.setup();
+  render(React.createElement(AdminDashboard, adminProps()));
+  const search = screen.getByRole("textbox", { name: "Поиск по имени или email" });
+  await user.type(search, " айгуль ");
+  assert.ok(screen.getByText("o@example.test"));
+  await user.type(search, "ннн");
+  assert.ok(screen.getByText("Никого не нашли"));
+});

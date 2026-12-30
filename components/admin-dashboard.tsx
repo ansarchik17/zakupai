@@ -59,6 +59,12 @@ export function AdminDashboard({
     [copied, setCopied] = useState(false),
     [clock, setClock] = useState(() => Date.now());
   const organizers = data.users.filter((u) => u.role === "organizer"),
+    matches = (item: { name: string; email: string }) =>
+      `${item.name} ${item.email}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    foundOrganizers = organizers.filter(matches),
+    foundInvitations = data.invitations.filter(matches),
     pending = data.invitations.filter(
       (i) =>
         !i.accepted_at && !i.revoked_at && Date.parse(i.expires_at) > clock,
@@ -300,7 +306,11 @@ export function AdminDashboard({
               </label>
             </div>
             {view === "organizers" ? (
-              organizers.length ? (
+              organizers.length && !foundOrganizers.length ? (
+                <Empty title="Никого не нашли">
+                  <p>Проверьте имя или email в поиске.</p>
+                </Empty>
+              ) : organizers.length ? (
                 <div className="table-scroll">
                   <table className="admin-table card-table">
                     <thead>
@@ -314,13 +324,7 @@ export function AdminDashboard({
                       </tr>
                     </thead>
                     <tbody>
-                      {organizers
-                        .filter((u) =>
-                          `${u.name} ${u.email}`
-                            .toLowerCase()
-                            .includes(query.toLowerCase()),
-                        )
-                        .map((u) => (
+                      {foundOrganizers.map((u) => (
                           <tr key={u.id}>
                             <td>
                               <strong>{u.name}</strong>
@@ -407,6 +411,10 @@ export function AdminDashboard({
                   </Button>
                 </Empty>
               )
+            ) : data.invitations.length && !foundInvitations.length ? (
+              <Empty title="Никого не нашли">
+                <p>Проверьте имя или email в поиске.</p>
+              </Empty>
             ) : data.invitations.length ? (
               <div className="table-scroll">
                 <table className="admin-table card-table">
@@ -421,13 +429,7 @@ export function AdminDashboard({
                     </tr>
                   </thead>
                   <tbody>
-                    {data.invitations
-                      .filter((i) =>
-                        `${i.name} ${i.email}`
-                          .toLowerCase()
-                          .includes(query.toLowerCase()),
-                      )
-                      .map((i) => {
+                    {foundInvitations.map((i) => {
                         const active =
                           !i.accepted_at &&
                           !i.revoked_at &&
