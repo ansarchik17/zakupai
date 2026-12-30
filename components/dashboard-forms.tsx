@@ -735,7 +735,7 @@ export function Customers({
         </label>
       </div>
       <div className="table-scroll">
-        <table>
+        <table className="card-table">
           <thead>
             <tr>
               <th>Покупатель</th>
@@ -754,10 +754,10 @@ export function Customers({
                     <strong>{c.name}</strong>
                   </div>
                 </td>
-                <td>+{c.phone}</td>
-                <td>{c.orders.length}</td>
-                <td>{money(c.orders.reduce((s, o) => s + o.paid, 0))}</td>
-                <td>
+                <td data-label="Телефон">+{c.phone}</td>
+                <td data-label="Заказов">{c.orders.length}</td>
+                <td data-label="Оплачено">{money(c.orders.reduce((s, o) => s + o.paid, 0))}</td>
+                <td data-label="Последний заказ">
                   <button
                     className="text-link"
                     onClick={() => onSelect(c.orders[0])}

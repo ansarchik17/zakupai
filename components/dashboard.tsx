@@ -1138,7 +1138,7 @@ export function Dashboard({
               </div>
               {rows.length ? (
                 <div className="table-scroll">
-                  <table>
+                  <table className="card-table">
                     <thead>
                       <tr>
                         <th>Товар</th>
@@ -1157,12 +1157,12 @@ export function Dashboard({
                               <strong>{r.name}</strong>
                             </div>
                           </td>
-                          <td>{r.color}</td>
-                          <td>
+                          <td data-label="Цвет">{r.color}</td>
+                          <td data-label="Размер">
                             <span className="size-label">{r.size}</span>
                           </td>
-                          <td>{r.quantity} шт.</td>
-                          <td className="green-text">{r.paidQuantity} шт.</td>
+                          <td data-label="Заказано">{r.quantity} шт.</td>
+                          <td className="green-text" data-label="Оплачено полностью">{r.paidQuantity} шт.</td>
                         </tr>
                       ))}
                     </tbody>
